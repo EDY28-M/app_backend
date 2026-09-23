@@ -1,7 +1,15 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OrdersService } from './orders.service';
-import { CreateOrderDto } from './dto';
+import { CreateOrderDto, CancelOrderDto } from './dto';
 import { CurrentUser } from '../common/decorators';
 
 @ApiTags('Orders')
@@ -35,5 +43,15 @@ export class OrdersController {
     @Param('id') orderId: string,
   ) {
     return this.ordersService.findOne(userId, orderId);
+  }
+
+  @Patch(':id/cancel')
+  @ApiOperation({ summary: 'Cancelar pedido propio' })
+  cancel(
+    @CurrentUser('id') userId: string,
+    @Param('id') orderId: string,
+    @Body() dto: CancelOrderDto,
+  ) {
+    return this.ordersService.cancel(orderId, userId, dto.reason);
   }
 }

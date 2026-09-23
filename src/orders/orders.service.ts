@@ -2,7 +2,9 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto';
 import { order_status_type } from '@prisma/client';
@@ -96,8 +98,8 @@ export class OrdersService {
       return s + ci.effective_unit_price * ci.qty;
     }, 0);
 
-    const [order] = await this.prisma.$transaction([
-      this.prisma.orders.create({
+    const order = await this.prisma.$transaction(async (tx) => {
+      const createdOrder = await tx.orders.create({
         data: {
           order_code: orderCode,
           customer_user_id: userId,
@@ -107,7 +109,7 @@ export class OrdersService {
           source_channel: 'app',
           order_type: 'delivery',
           business_category_snapshot: cart.stores.business_categories.code,
-          status: 'created',
+          status: order_status_type.pending_store_acceptance,
           payment_status: 'pending',
           fulfillment_status: 'pending',
           subtotal_amount: subtotal,
@@ -121,57 +123,113 @@ export class OrdersService {
           customer_name_snapshot: customerName,
           customer_phone_snapshot: customerPhone,
         },
-      }),
-      this.prisma.carts.update({
+      });
+
+      await tx.carts.update({
         where: { id: cart.id },
         data: { status: 'converted' },
-      }),
-    ]);
+      });
 
-    for (const ci of repricedItems) {
-      const lineTotal = ci.effective_unit_price * ci.qty;
-      await this.prisma.order_items.create({
+      for (const ci of repricedItems) {
+        const lineTotal = ci.effective_unit_price * ci.qty;
+        await tx.order_items.create({
+          data: {
+            order_id: createdOrder.id,
+            catalog_item_id: ci.catalog_item_id,
+            variant_id: ci.variant_id,
+            branch_catalog_item_id: ci.branch_catalog_item_id,
+            item_type: ci.catalog_items.item_type,
+            item_name_snapshot: ci.catalog_items.name,
+            variant_name_snapshot: ci.catalog_item_variants?.name,
+            sku_snapshot: ci.catalog_items.sku,
+            base_unit_price_amount: ci.effective_unit_price,
+            modifier_unit_total_amount: 0,
+            qty: ci.qty,
+            line_total_amount: lineTotal,
+            notes: ci.notes,
+          },
+        });
+      }
+
+      await tx.order_status_history.create({
         data: {
-          order_id: order.id,
-          catalog_item_id: ci.catalog_item_id,
-          variant_id: ci.variant_id,
-          branch_catalog_item_id: ci.branch_catalog_item_id,
-          item_type: ci.catalog_items.item_type,
-          item_name_snapshot: ci.catalog_items.name,
-          variant_name_snapshot: ci.catalog_item_variants?.name,
-          sku_snapshot: ci.catalog_items.sku,
-          base_unit_price_amount: ci.effective_unit_price,
-          modifier_unit_total_amount: 0,
-          qty: ci.qty,
-          line_total_amount: lineTotal,
-          notes: ci.notes,
+          order_id: createdOrder.id,
+          old_status: null,
+          new_status: order_status_type.pending_store_acceptance,
+          changed_by_user_id: null,
+          source: 'system',
+          notes: null,
         },
       });
-    }
 
-    await this.prisma.order_status_history.create({
-      data: {
-        order_id: order.id,
-        new_status: 'created',
-        source: 'system',
-      },
-    });
+      await tx.deliveries.create({
+        data: {
+          order_id: createdOrder.id,
+          pickup_branch_id: cart.branch_id,
+          dropoff_address_id: dto.delivery_address_id,
+          status: 'pending_assignment',
+        },
+      });
 
-    const branch = await this.prisma.store_branches.findUnique({
-      where: { id: cart.branch_id },
-      include: { addresses: true },
-    });
-
-    await this.prisma.deliveries.create({
-      data: {
-        order_id: order.id,
-        pickup_branch_id: cart.branch_id,
-        dropoff_address_id: dto.delivery_address_id,
-        status: 'pending_assignment',
-      },
+      return createdOrder;
     });
 
     return this.findOne(userId, order.id);
+  }
+
+  async cancel(orderId: string, customerUserId: string, reason?: string) {
+    const order = await this.prisma.orders.findFirst({
+      where: { id: orderId },
+    });
+
+    if (!order || order.customer_user_id !== customerUserId) {
+      throw new NotFoundException('Pedido no encontrado');
+    }
+
+    if (order.status !== order_status_type.pending_store_acceptance) {
+      throw new BadRequestException(
+        `Order cannot be cancelled from status '${order.status}'`,
+      );
+    }
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const cancelledOrder = await tx.orders.update({
+          where: {
+            id: orderId,
+            status: order_status_type.pending_store_acceptance,
+          },
+          data: {
+            status: order_status_type.cancelled,
+            cancellation_reason: reason ?? null,
+            cancelled_at: new Date(),
+          },
+        });
+
+        await tx.order_status_history.create({
+          data: {
+            order_id: orderId,
+            old_status: order_status_type.pending_store_acceptance,
+            new_status: order_status_type.cancelled,
+            changed_by_user_id: customerUserId,
+            source: 'customer',
+            notes: reason ?? null,
+          },
+        });
+
+        return cancelledOrder;
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2025'
+      ) {
+        throw new ConflictException(
+          'Order status already changed, please refresh and try again',
+        );
+      }
+      throw err;
+    }
   }
 
   async findMyOrders(userId: string, tab: 'active' | 'history' = 'active') {
