@@ -10,6 +10,8 @@ import { CartsModule } from './carts/carts.module';
 import { OrdersModule } from './orders/orders.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { EventsModule } from './events/events.module';
+import { InternalEventsModule } from './internal-events/internal-events.module';
 
 @Module({
   imports: [
@@ -22,6 +24,8 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     CartsModule,
     OrdersModule,
     FavoritesModule,
+    EventsModule,
+    InternalEventsModule,
   ],
   providers: [
     {

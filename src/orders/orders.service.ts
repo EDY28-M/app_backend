@@ -1,17 +1,72 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto';
 import { order_status_type } from '@prisma/client';
+import { EventsGateway } from '../events/events.gateway';
+import { OrderStatusChangedPayload } from '../events/order-status-changed.payload';
 
 @Injectable()
 export class OrdersService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(OrdersService.name);
+
+  constructor(
+    private prisma: PrismaService,
+    private readonly eventsGateway: EventsGateway,
+    private readonly configService: ConfigService,
+  ) {}
+
+  private async _notifyOrderStatusChanged(
+    payload: OrderStatusChangedPayload,
+  ): Promise<void> {
+    try {
+      this.eventsGateway.emitOrderStatusChanged(payload);
+    } catch (err) {
+      this.logger.error('Failed to emit local order_status_changed event', err);
+    }
+
+    try {
+      const adminBackendUrl = this.configService.get<string>(
+        'ADMIN_BACKEND_INTERNAL_URL',
+      );
+      if (!adminBackendUrl) return;
+
+      const internalSecret = this.configService.get<string>(
+        'INTERNAL_EVENTS_SECRET',
+      );
+
+      const res = await fetch(
+        `${adminBackendUrl}/internal/events/order-status-changed`,
+        {
+          method: 'POST',
+          headers: {
+            'x-internal-secret': internalSecret ?? '',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(2000),
+        },
+      );
+      // fetch only rejects on network errors — a 401/500 from the peer resolves normally.
+      if (!res.ok) {
+        this.logger.error(
+          `Relay to admin backend rejected with HTTP ${res.status}`,
+        );
+      }
+    } catch (err) {
+      this.logger.error(
+        'Failed to relay order_status_changed to admin backend',
+        err,
+      );
+    }
+  }
 
   private _toEffectivePrice(input: {
     basePrice: unknown;
@@ -58,11 +113,18 @@ export class OrdersService {
 
     const user = await this.prisma.users.findUnique({
       where: { id: userId },
-      select: { first_name: true, last_name: true, phone_e164: true, email: true },
+      select: {
+        first_name: true,
+        last_name: true,
+        phone_e164: true,
+        email: true,
+      },
     });
     if (!user) throw new NotFoundException('Usuario no encontrado');
 
-    const customerName = [user.first_name, user.last_name].filter(Boolean).join(' ');
+    const customerName = [user.first_name, user.last_name]
+      .filter(Boolean)
+      .join(' ');
     const customerPhone = user.phone_e164 ?? user.email ?? '';
 
     const orderCode = `FG-${Date.now().toString(36).toUpperCase()}`;
@@ -79,8 +141,9 @@ export class OrdersService {
       };
     });
 
-    const priceUpdates: Array<ReturnType<typeof this.prisma.cart_items.update>> =
-      [];
+    const priceUpdates: Array<
+      ReturnType<typeof this.prisma.cart_items.update>
+    > = [];
     for (const ci of repricedItems) {
       if (Number(ci.unit_price_amount) === ci.effective_unit_price) continue;
       priceUpdates.push(
@@ -174,12 +237,28 @@ export class OrdersService {
       return createdOrder;
     });
 
+    // Fire-and-forget: never rejects, and a down peer backend must not add latency here.
+    void this._notifyOrderStatusChanged({
+      order_id: order.id,
+      order_code: order.order_code,
+      status: order.status,
+      previous_status: null,
+      source: 'system',
+      store_id: order.store_id,
+      merchant_id: cart.stores.merchant_id,
+      customer_user_id: order.customer_user_id,
+      rider_user_id: order.rider_user_id,
+      changed_at: order.created_at.toISOString(),
+      notes: null,
+    });
+
     return this.findOne(userId, order.id);
   }
 
   async cancel(orderId: string, customerUserId: string, reason?: string) {
     const order = await this.prisma.orders.findFirst({
       where: { id: orderId },
+      include: { stores: { select: { merchant_id: true } } },
     });
 
     if (!order || order.customer_user_id !== customerUserId) {
@@ -193,8 +272,8 @@ export class OrdersService {
     }
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const cancelledOrder = await tx.orders.update({
+      const cancelledOrder = await this.prisma.$transaction(async (tx) => {
+        const updatedOrder = await tx.orders.update({
           where: {
             id: orderId,
             status: order_status_type.pending_store_acceptance,
@@ -217,8 +296,24 @@ export class OrdersService {
           },
         });
 
-        return cancelledOrder;
+        return updatedOrder;
       });
+
+      void this._notifyOrderStatusChanged({
+        order_id: cancelledOrder.id,
+        order_code: cancelledOrder.order_code,
+        status: cancelledOrder.status,
+        previous_status: order_status_type.pending_store_acceptance,
+        source: 'customer',
+        store_id: cancelledOrder.store_id,
+        merchant_id: order.stores.merchant_id,
+        customer_user_id: cancelledOrder.customer_user_id,
+        rider_user_id: cancelledOrder.rider_user_id,
+        changed_at: (cancelledOrder.cancelled_at ?? new Date()).toISOString(),
+        notes: reason ?? null,
+      });
+
+      return cancelledOrder;
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
