@@ -42,8 +42,9 @@ export class StoresController {
   getCatalog(
     @Query('store_id') storeId: string,
     @Query('branch_id') branchId: string,
+    @Query('category_id') categoryId?: string,
   ) {
-    return this.storesService.getCatalogItems(storeId, branchId);
+    return this.storesService.getCatalogItems(storeId, branchId, categoryId);
   }
 
   @Public()

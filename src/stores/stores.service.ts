@@ -235,12 +235,17 @@ export class StoresService {
     }));
   }
 
-  async getCatalogItems(storeId: string, branchId: string) {
+  async getCatalogItems(
+    storeId: string,
+    branchId: string,
+    categoryId?: string,
+  ) {
     const items = await this.prisma.branch_catalog_items.findMany({
       where: {
         branch_id: branchId,
         is_available: true,
         store_branches: { store_id: storeId, status: 'active' },
+        ...(categoryId ? { catalog_items: { category_id: categoryId } } : {}),
       },
       include: {
         catalog_items: true,
@@ -272,6 +277,7 @@ export class StoresService {
       where: {
         store_id: storeId,
         is_active: true,
+        ...(categoryId ? { category_id: categoryId } : {}),
       },
       orderBy: { name: 'asc' },
     });
