@@ -3,3 +3,13 @@ node_modules
 .env
 
 /generated/prisma
+
+# Build output
+dist/
+
+# Credentials (Firebase service account keys)
+serviceAccountKey.json
+*serviceAccount*.json
+
+# OS files
+.DS_Store
