@@ -56,16 +56,41 @@ describe('OrdersService.cancel', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('throws BadRequestException when the order is not in pending_store_acceptance', async () => {
+  it('throws BadRequestException when the order is already being prepared', async () => {
     prisma.orders.findFirst.mockResolvedValue({
       id: 'order-1',
       customer_user_id: 'customer-1',
-      status: order_status_type.accepted_by_store,
+      status: order_status_type.preparing,
     });
 
     await expect(
       service.cancel('order-1', 'customer-1'),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('allows cancelling an auto-accepted order before preparation starts', async () => {
+    prisma.orders.findFirst.mockResolvedValue({
+      id: 'order-1',
+      order_code: 'FG-TEST',
+      customer_user_id: 'customer-1',
+      store_id: 'store-1',
+      rider_user_id: null,
+      status: order_status_type.accepted_by_store,
+      stores: { merchant_id: 'merchant-1' },
+    });
+    prisma.$transaction.mockResolvedValue({
+      id: 'order-1',
+      order_code: 'FG-TEST',
+      status: order_status_type.cancelled,
+      store_id: 'store-1',
+      customer_user_id: 'customer-1',
+      rider_user_id: null,
+      cancelled_at: new Date(),
+    });
+
+    await expect(
+      service.cancel('order-1', 'customer-1', 'ya no lo necesito'),
+    ).resolves.toMatchObject({ status: order_status_type.cancelled });
   });
 });

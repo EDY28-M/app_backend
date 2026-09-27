@@ -172,9 +172,13 @@ export class OrdersService {
           source_channel: 'app',
           order_type: 'delivery',
           business_category_snapshot: cart.stores.business_categories.code,
-          status: order_status_type.pending_store_acceptance,
+          // Auto-accepted: a customer order no longer waits for a manual
+          // "accept" step. It is born already accepted by the store, so the
+          // merchant's first action is "Empezar preparación" (preparing).
+          status: order_status_type.accepted_by_store,
           payment_status: 'pending',
-          fulfillment_status: 'pending',
+          fulfillment_status: 'preparing',
+          accepted_at: new Date(),
           subtotal_amount: subtotal,
           modifier_total_amount: 0,
           discount_amount: 0,
@@ -218,7 +222,7 @@ export class OrdersService {
         data: {
           order_id: createdOrder.id,
           old_status: null,
-          new_status: order_status_type.pending_store_acceptance,
+          new_status: order_status_type.accepted_by_store,
           changed_by_user_id: null,
           source: 'system',
           notes: null,
@@ -265,18 +269,26 @@ export class OrdersService {
       throw new NotFoundException('Pedido no encontrado');
     }
 
-    if (order.status !== order_status_type.pending_store_acceptance) {
+    // The customer may cancel while the store hasn't started preparing yet.
+    // Orders are auto-accepted on creation, so both statuses are a valid
+    // "not yet being prepared" window.
+    const cancellableStatuses: order_status_type[] = [
+      order_status_type.pending_store_acceptance,
+      order_status_type.accepted_by_store,
+    ];
+    if (!cancellableStatuses.includes(order.status)) {
       throw new BadRequestException(
         `Order cannot be cancelled from status '${order.status}'`,
       );
     }
+    const cancellableFrom = order.status;
 
     try {
       const cancelledOrder = await this.prisma.$transaction(async (tx) => {
         const updatedOrder = await tx.orders.update({
           where: {
             id: orderId,
-            status: order_status_type.pending_store_acceptance,
+            status: cancellableFrom,
           },
           data: {
             status: order_status_type.cancelled,
@@ -288,7 +300,7 @@ export class OrdersService {
         await tx.order_status_history.create({
           data: {
             order_id: orderId,
-            old_status: order_status_type.pending_store_acceptance,
+            old_status: cancellableFrom,
             new_status: order_status_type.cancelled,
             changed_by_user_id: customerUserId,
             source: 'customer',
@@ -303,7 +315,7 @@ export class OrdersService {
         order_id: cancelledOrder.id,
         order_code: cancelledOrder.order_code,
         status: cancelledOrder.status,
-        previous_status: order_status_type.pending_store_acceptance,
+        previous_status: cancellableFrom,
         source: 'customer',
         store_id: cancelledOrder.store_id,
         merchant_id: order.stores.merchant_id,
@@ -328,9 +340,19 @@ export class OrdersService {
   }
 
   async findMyOrders(userId: string, tab: 'active' | 'history' = 'active') {
+    // Normalize: anything other than 'history' is treated as 'active'. An
+    // unrecognized value used to fall through to history, which hid newly
+    // placed orders from the app.
     const statuses: order_status_type[] =
-      tab === 'active'
+      tab === 'history'
         ? [
+            'delivered',
+            'cancelled',
+            'failed_delivery',
+            'returned_to_store',
+            'rejected_by_store',
+          ]
+        : [
             'created',
             'pending_store_acceptance',
             'accepted_by_store',
@@ -339,8 +361,7 @@ export class OrdersService {
             'rider_assigned',
             'picked_up',
             'on_the_way',
-          ]
-        : ['delivered', 'cancelled', 'failed_delivery', 'returned_to_store'];
+          ];
 
     const orders = await this.prisma.orders.findMany({
       where: { customer_user_id: userId, status: { in: statuses } },
