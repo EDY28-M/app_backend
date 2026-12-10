@@ -32,7 +32,13 @@ describe('AuthService regression checks', () => {
       updateMany: jest.fn(),
       create: jest.fn(),
     },
-    users: { findUnique: jest.fn(), create: jest.fn(), findFirst: jest.fn() },
+    users: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      update: jest.fn(),
+    },
+    rider_profiles: { findUnique: jest.fn() },
     roles: { findUnique: jest.fn() },
     user_roles: { findMany: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
@@ -159,6 +165,125 @@ describe('AuthService regression checks', () => {
       [{ data: { expires_at: Date } }]
     >;
     expect(sessionCall.data.expires_at).toEqual(new Date(exp * 1000));
+  });
+
+  describe('rider-scoped sessions', () => {
+    const password = 'unit-test-password';
+    let passwordHash: string;
+
+    beforeAll(async () => {
+      passwordHash = await bcrypt.hash(password, 4);
+    });
+
+    function prepareLogin(riderStatus: string | null) {
+      prisma.users.findUnique.mockResolvedValue({
+        id: 'user-1',
+        status: 'active',
+        email: 'rider@test.pe',
+        first_name: 'Jose',
+        last_name: null,
+        phone_e164: null,
+        password_hash: passwordHash,
+      });
+      prisma.user_roles.findMany.mockResolvedValue(
+        riderStatus === null
+          ? [{ roles: { code: 'customer' } }]
+          : [{ roles: { code: 'customer' } }, { roles: { code: 'rider' } }],
+      );
+      prisma.rider_profiles.findUnique.mockResolvedValue(
+        riderStatus === null
+          ? null
+          : { id: 'rider-1', vehicle_type: 'motorcycle', status: riderStatus },
+      );
+    }
+
+    it('opens the rider console for an active rider', async () => {
+      prepareLogin('active');
+      const result = await service.login({ email: 'rider@test.pe', password });
+
+      expect(result.user).toMatchObject({
+        role: 'rider',
+        rider_profile_id: 'rider-1',
+        vehicle_type: 'motorcycle',
+      });
+      const access = jwt.decode<Record<string, unknown>>(result.access_token);
+      expect(access).toMatchObject({
+        sub: 'user-1',
+        rider_profile_id: 'rider-1',
+        scope: 'rider',
+      });
+      const refresh = jwt.decode<Record<string, unknown>>(result.refresh_token);
+      expect(refresh.scope).toBe('rider');
+      expect(typeof refresh.jti).toBe('string');
+    });
+
+    it('signs a paused rider in as a customer', async () => {
+      prepareLogin('paused');
+      const result = await service.login({ email: 'rider@test.pe', password });
+
+      expect(result.user.role).toBe('customer');
+      expect(result.user).not.toHaveProperty('rider_profile_id');
+      const access = jwt.decode<Record<string, unknown>>(result.access_token);
+      expect(access).not.toHaveProperty('rider_profile_id');
+      expect(access).not.toHaveProperty('scope');
+    });
+
+    it('signs a plain customer in without touching rider profiles', async () => {
+      prepareLogin(null);
+      const result = await service.login({ email: 'rider@test.pe', password });
+
+      expect(result.user.role).toBe('customer');
+      expect(prisma.rider_profiles.findUnique).not.toHaveBeenCalled();
+    });
+
+    function prepareRiderRefresh(riderStatus: string) {
+      const token = jwt.sign(
+        {
+          sub: 'user-1',
+          roles: ['customer', 'rider'],
+          rider_profile_id: 'rider-1',
+          scope: 'rider',
+          jti: 'session-1',
+        },
+        { secret: config.getOrThrow('JWT_REFRESH_SECRET'), expiresIn: '2h' },
+      );
+      prepareRefresh();
+      prisma.user_sessions.findUnique.mockResolvedValue({
+        id: 'session-1',
+        user_id: 'user-1',
+        revoked_at: null,
+        expires_at: new Date(Date.now() + 60_000),
+        refresh_token_hash: createHash('sha256').update(token).digest('hex'),
+      });
+      prisma.user_roles.findMany.mockResolvedValue([
+        { roles: { code: 'customer' } },
+        { roles: { code: 'rider' } },
+      ]);
+      prisma.rider_profiles.findUnique.mockResolvedValue({
+        id: 'rider-1',
+        vehicle_type: 'motorcycle',
+        status: riderStatus,
+      });
+      prisma.user_sessions.updateMany.mockResolvedValue({ count: 1 });
+      return token;
+    }
+
+    it('keeps the rider scope when refreshing an active rider', async () => {
+      const tokens = await service.refreshTokens(prepareRiderRefresh('active'));
+
+      const access = jwt.decode<Record<string, unknown>>(tokens.access_token);
+      expect(access).toMatchObject({
+        rider_profile_id: 'rider-1',
+        scope: 'rider',
+      });
+    });
+
+    it('ends a rider session once the rider is no longer active', async () => {
+      await expect(
+        service.refreshTokens(prepareRiderRefresh('suspended')),
+      ).rejects.toThrow('Tu cuenta de repartidor no está activa');
+      expect(prisma.user_sessions.create).not.toHaveBeenCalled();
+    });
   });
 
   it('requires otp_code for phone registration and verifies OTP before creating the user in a transaction', async () => {

@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
-import type { users, otp_purpose_type } from '@prisma/client';
+import type { Prisma, users, otp_purpose_type } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { OAuth2Client, TokenPayload } from 'google-auth-library';
@@ -31,6 +31,10 @@ const MAX_OTP_FAILED_ATTEMPTS = 5;
 const OTP_LOCKOUT_TTL_MS = 15 * 60 * 1000;
 const OTP_ATTEMPTS_MAX_ENTRIES = 5_000;
 const TWILIO_HTTP_TIMEOUT_MS = 5_000;
+/** Token scope BackendAdminweb's rider portal and socket gateway accept. */
+const RIDER_SCOPE = 'rider';
+
+type RiderSessionProfile = { id: string; vehicle_type: string };
 
 @Injectable()
 export class AuthService {
@@ -174,6 +178,7 @@ export class AuthService {
         last_name: user.last_name,
         email: user.email,
         phone_e164: user.phone_e164,
+        ...this.sessionRole(null),
       },
       ...tokens,
     };
@@ -224,8 +229,14 @@ export class AuthService {
     });
 
     const roles = await this.getUserRoles(user.id);
+    const rider = await this.activeRiderProfile(user.id, roles);
     const sessionId = crypto.randomUUID();
-    const tokens = await this.generateTokens(user.id, roles, sessionId);
+    const tokens = await this.generateTokens(
+      user.id,
+      roles,
+      sessionId,
+      rider?.id,
+    );
     await this.createSession(sessionId, user.id, tokens.refresh_token);
 
     return {
@@ -235,6 +246,7 @@ export class AuthService {
         last_name: user.last_name,
         email: user.email,
         phone_e164: user.phone_e164,
+        ...this.sessionRole(rider),
       },
       ...tokens,
     };
@@ -382,7 +394,7 @@ export class AuthService {
     const lastName = payload.family_name || null;
     const photoUrl = payload.picture || null;
 
-    const { user, isNewUser, createdNewUser, tokens } =
+    const { user, isNewUser, createdNewUser, tokens, rider } =
       await this.prisma.$transaction(async (tx) => {
         let existingUser = await tx.users.findUnique({
           where: { google_sub: googleSub },
@@ -396,8 +408,7 @@ export class AuthService {
           if (existingUser) {
             if (
               existingUser.status !== 'active' ||
-              (existingUser.google_sub &&
-                existingUser.google_sub !== googleSub)
+              (existingUser.google_sub && existingUser.google_sub !== googleSub)
             ) {
               throw new UnauthorizedException(
                 'Cuenta no disponible para vinculación',
@@ -463,11 +474,17 @@ export class AuthService {
           include: { roles: true },
         });
         const roles = userRoles.map((ur) => ur.roles.code);
+        const riderProfile = await this.activeRiderProfile(
+          existingUser.id,
+          roles,
+          tx,
+        );
         const sessionId = crypto.randomUUID();
         const issuedTokens = await this.generateTokens(
           existingUser.id,
           roles,
           sessionId,
+          riderProfile?.id,
         );
         await tx.user_sessions.create({
           data: this.sessionData(
@@ -482,6 +499,7 @@ export class AuthService {
           isNewUser: firstLogin,
           createdNewUser: created,
           tokens: issuedTokens,
+          rider: riderProfile,
         };
       });
 
@@ -497,6 +515,7 @@ export class AuthService {
         email: user.email,
         phone_e164: user.phone_e164,
         photo_url: user.photo_url,
+        ...this.sessionRole(rider),
       },
       is_new_user: isNewUser,
       ...tokens,
@@ -558,8 +577,25 @@ export class AuthService {
       }
 
       const roles = await this.getUserRoles(user.id);
+      // A rider-scoped session stays rider-scoped only while the rider is
+      // still active; a paused or suspended rider must sign in again.
+      let riderProfileId: string | undefined;
+      if (payload.scope === RIDER_SCOPE) {
+        const rider = await this.activeRiderProfile(user.id, roles);
+        if (!rider || rider.id !== payload.rider_profile_id) {
+          throw new UnauthorizedException(
+            'Tu cuenta de repartidor no está activa',
+          );
+        }
+        riderProfileId = rider.id;
+      }
       const newSessionId = crypto.randomUUID();
-      const tokens = await this.generateTokens(user.id, roles, newSessionId);
+      const tokens = await this.generateTokens(
+        user.id,
+        roles,
+        newSessionId,
+        riderProfileId,
+      );
       await this.prisma.$transaction(async (tx) => {
         const revoked = await tx.user_sessions.updateMany({
           where: {
@@ -611,8 +647,16 @@ export class AuthService {
     userId: string,
     roles: string[],
     sessionId: string,
+    riderProfileId?: string,
   ): Promise<{ access_token: string; refresh_token: string }> {
-    const payload: JwtPayload = { sub: userId, roles };
+    const payload: JwtPayload = riderProfileId
+      ? {
+          sub: userId,
+          roles,
+          rider_profile_id: riderProfileId,
+          scope: RIDER_SCOPE,
+        }
+      : { sub: userId, roles };
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
@@ -664,6 +708,36 @@ export class AuthService {
       include: { roles: true },
     });
     return userRoles.map((ur) => ur.roles.code);
+  }
+
+  /**
+   * The rider profile a session is scoped to. Only accounts holding the
+   * `rider` role with an active profile open the rider console; everyone
+   * else, riders pending review or paused included, signs in as a customer.
+   */
+  private async activeRiderProfile(
+    userId: string,
+    roles: string[],
+    db: Pick<Prisma.TransactionClient, 'rider_profiles'> = this.prisma,
+  ): Promise<RiderSessionProfile | null> {
+    if (!roles.includes(RIDER_SCOPE)) return null;
+    const profile = await db.rider_profiles.findUnique({
+      where: { user_id: userId },
+      select: { id: true, vehicle_type: true, status: true },
+    });
+    if (profile?.status !== 'active') return null;
+    return { id: profile.id, vehicle_type: profile.vehicle_type };
+  }
+
+  /** Tells the app which experience the issued session opens. */
+  private sessionRole(rider: RiderSessionProfile | null) {
+    return rider
+      ? {
+          role: 'rider' as const,
+          rider_profile_id: rider.id,
+          vehicle_type: rider.vehicle_type,
+        }
+      : { role: 'customer' as const };
   }
 
   private recordOtpFailure(attemptKey: string): void {

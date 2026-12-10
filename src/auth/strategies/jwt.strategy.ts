@@ -9,6 +9,9 @@ export interface JwtPayload {
   email?: string;
   phone?: string;
   roles: string[];
+  /** Present on rider-scoped sessions, checked by BackendAdminweb. */
+  rider_profile_id?: string;
+  scope?: 'rider';
 }
 
 export interface ValidatedJwtUser {
