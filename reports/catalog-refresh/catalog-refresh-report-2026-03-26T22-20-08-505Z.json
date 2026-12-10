@@ -1,0 +1,916 @@
+{
+  "startedAt": "2026-03-26T22:19:08.745Z",
+  "finishedAt": "2026-03-26T22:20:08.505Z",
+  "dryRun": false,
+  "totals": {
+    "activeStores": 11,
+    "catalogItemsScanned": 1706,
+    "catalogItemsUpdated": 1706,
+    "imageUrlsVerified": 2482,
+    "imageUrlsInvalid": 0,
+    "imagesReplaced": 0,
+    "correctedCatalogCore": 0,
+    "correctedBranchCore": 0,
+    "genericNamesBefore": 0,
+    "genericNamesAfter": 0,
+    "placeholderImagesBefore": 0,
+    "placeholderImagesAfter": 0,
+    "invalidVisibleBefore": 0,
+    "invalidVisibleAfter": 0,
+    "sampleImageValidation": {
+      "sampleSize": 100,
+      "valid": 100,
+      "invalid": 0,
+      "validRatio": 1
+    }
+  },
+  "stores": [
+    {
+      "storeId": "bfc7a436-73d5-4429-a642-a173e40936ef",
+      "storeName": "FastGo",
+      "businessCode": "restaurant",
+      "totalItems": 6,
+      "updatedItems": 6,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "d07599db-2e53-4d2f-9076-b768f3f64ab1",
+      "storeName": "Botica Mi Farma",
+      "businessCode": "FARMACIA",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "99e268d8-4e10-4c08-888d-5ad57b14f40d",
+      "storeName": "Inkafarma",
+      "businessCode": "FARMACIA",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "8ea857ef-7a88-4111-83bb-69319d57cd6e",
+      "storeName": "Restaurante Tinto Madero",
+      "businessCode": "COMIDA",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "e6e46525-cc76-45bc-979f-088b5c54c5f4",
+      "storeName": "Mercachina",
+      "businessCode": "store",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "a8d901d8-9563-4050-a303-74e50f1dce6e",
+      "storeName": "Kiwistore",
+      "businessCode": "store",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "f25bae88-94c5-46e5-94df-1459bf43594d",
+      "storeName": "Tiendas Kawai",
+      "businessCode": "BOUTIQUE_ROPA",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "102d03d2-b021-4f4d-a431-439c6a3847f1",
+      "storeName": "Botica Salud Plus",
+      "businessCode": "FARMACIA",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "ac718657-85d9-42ac-826e-65f081a1a39b",
+      "storeName": "Super Market Don Pepe",
+      "businessCode": "store",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "6deb0e2e-49b4-424f-9b64-012d47b122f7",
+      "storeName": "Pizza Norte",
+      "businessCode": "COMIDA",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    },
+    {
+      "storeId": "a683be8a-4d10-458a-8eac-6a83ffa3c48e",
+      "storeName": "Moda Urbana 360",
+      "businessCode": "BOUTIQUE_ROPA",
+      "totalItems": 170,
+      "updatedItems": 170,
+      "imageReplacements": 0,
+      "correctedCoreFields": 0,
+      "correctedBranchFields": 0
+    }
+  ],
+  "invalidImageEvents": [],
+  "topSamplesByBusiness": [
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Brown Leather Belt Watch Presentación Familiar 2",
+      "brand": "Fashion Timepieces",
+      "categoryName": "Accesorios",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/mens-watches/brown-leather-belt-watch/1.webp",
+      "price": 89.99
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "IWC Ingenieur Automatic Steel Presentación Familiar 3",
+      "brand": "IWC",
+      "categoryName": "Accesorios",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/womens-watches/iwc-ingenieur-automatic-steel/1.webp",
+      "price": 160
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Longines Master Collection Pack x2 3",
+      "brand": "Longines",
+      "categoryName": "Accesorios",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/mens-watches/longines-master-collection/1.webp",
+      "price": 160
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Prada Women Bag Edición 2026 2",
+      "brand": "Prada",
+      "categoryName": "Accesorios",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/womens-bags/prada-women-bag/1.webp",
+      "price": 160
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Rolex Cellini Date Black Dial Pack x3 3",
+      "brand": "Rolex",
+      "categoryName": "Accesorios",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/mens-watches/rolex-cellini-date-black-dial/1.webp",
+      "price": 160
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Rolex Submariner Watch Edición 2026 3",
+      "brand": "Rolex",
+      "categoryName": "Accesorios",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/mens-watches/rolex-submariner-watch/1.webp",
+      "price": 160
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Air max chaussure Pack x3 9",
+      "brand": null,
+      "categoryName": "Zapatos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/088/449/845/1618/front_fr.4.400.jpg",
+      "price": 130
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Black Women's Gown Pack x3 22",
+      "brand": null,
+      "categoryName": "Casacas",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/womens-dresses/black-women's-gown/1.webp",
+      "price": 129.99
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Black Women's Gown Presentación Familiar 10",
+      "brand": null,
+      "categoryName": "Ofertas",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/womens-dresses/black-women's-gown/1.webp",
+      "price": 129.99
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Blue & Black Check Shirt Edición 2026 9",
+      "brand": "Fashion Trends",
+      "categoryName": "Ofertas",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/mens-shirts/blue-&-black-check-shirt/1.webp",
+      "price": 35
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Blue & Black Check Shirt Pack x2 21",
+      "brand": "Fashion Trends",
+      "categoryName": "Casacas",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/mens-shirts/blue-&-black-check-shirt/1.webp",
+      "price": 35
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Blue Frock Pack x3 11",
+      "brand": null,
+      "categoryName": "Ofertas",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/tops/blue-frock/1.webp",
+      "price": 35
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Blue Frock Presentación Familiar 22",
+      "brand": null,
+      "categoryName": "Casacas",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/tops/blue-frock/1.webp",
+      "price": 35
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Brown Leather Belt Watch",
+      "brand": "Fashion Timepieces",
+      "categoryName": "Accesorios",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/mens-watches/brown-leather-belt-watch/1.webp",
+      "price": 89.99
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Calcetines Deportivos Santos Sock 18 CV3588 Negro",
+      "brand": "Adidas",
+      "categoryName": "Casacas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/405/932/277/0043/front_es.3.400.jpg",
+      "price": 95
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Calcetines Deportivos Santos Sock 18 CV3588 Negro Edición 2026 13",
+      "brand": "Adidas",
+      "categoryName": "Ofertas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/405/932/277/0043/front_es.3.400.jpg",
+      "price": 95
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Chaussure Course Kalenji Pack x2 10",
+      "brand": null,
+      "categoryName": "Zapatos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/360/842/986/4400/front_fr.3.400.jpg",
+      "price": 130
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Chaussure Edición 2026 9",
+      "brand": null,
+      "categoryName": "Zapatos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/376/027/195/0332/front_fr.4.400.jpg",
+      "price": 130
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "Chaussure Presentación Familiar 9",
+      "brand": "Dany",
+      "categoryName": "Zapatos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/235/589/613/0385/front_fr.4.400.jpg",
+      "price": 130
+    },
+    {
+      "businessCode": "BOUTIQUE_ROPA",
+      "storeName": "Moda Urbana 360",
+      "itemName": "dress",
+      "brand": "unknown",
+      "categoryName": "Casacas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/204/768/411/1500139912/front_fr.3.400.jpg",
+      "price": 95
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Combo Algerian Bouzgene Berber Bread with Roasted Pepper Sauce + balanced alkaline water",
+      "brand": null,
+      "categoryName": "Combos",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/se5vhk1764114880.jpg",
+      "price": 48
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Combo Algerian Carrots + water",
+      "brand": null,
+      "categoryName": "Combos",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/o2cd4r1764113576.jpg",
+      "price": 48
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Dutch poffertjes (mini pancakes)",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/oaqz9f1766593912.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Dutch stroopwafel",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/8cvkcz1766596315.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Dziriat (Algerian Almond Tarts)",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/ne5wzp1764115568.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Eccles Cakes",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/wtqrqw1511639627.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Ensaimada",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/1ugsho1763248007.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Eton Mess",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/uuxwvq1483907861.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Fennel Dauphinoise",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/ytttsv1511798734.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Figgy Duff",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/kzi6p51764787198.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Fish pie",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/ysxwuq1487323065.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Flan",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/0s80wo1764374393.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Flapper Pie",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/6ht8141764786479.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Fyrstekake – Norwegian Prince Cake",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/9zqrod1763075574.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Gevulde speculaas",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/rw64di1766595573.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Grape Nut Ice Cream",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/1xscby1764790242.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Honey Yogurt Cheesecake",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/y2irzl1585563479.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Hot Chocolate Fudge",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/xrysxr1483568462.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Jam jam cookies",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/sktequ1764447186.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "COMIDA",
+      "storeName": "Pizza Norte",
+      "itemName": "Jam Roly-Poly",
+      "brand": null,
+      "categoryName": "Postres",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/ysqupp1511640538.jpg",
+      "price": 16
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Amorolfine",
+      "brand": "Mylan",
+      "categoryName": "Vitaminas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/340/093/001/0211/front_fr.4.400.jpg",
+      "price": 22
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Antacid tablets",
+      "brand": null,
+      "categoryName": "Vitaminas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/005/042/827/7379/front_en.3.400.jpg",
+      "price": 22
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Anti-transpirant 48h, sans alcool, Vanille de Polynésie",
+      "brand": "l-oreal",
+      "categoryName": "Dermocosmetica",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/305/832/004/5260/front_fr.5.400.jpg",
+      "price": 14
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Anti-transpirant dry comfort plus",
+      "brand": "Nivea",
+      "categoryName": "Dermocosmetica",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/400/580/881/6118/front_fr.20.400.jpg",
+      "price": 14
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Anti-transpirant Impeccable 48H",
+      "brand": "Narta",
+      "categoryName": "Dermocosmetica",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/360/055/036/2404/front_fr.5.400.jpg",
+      "price": 14
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Anti-transpirant Protection 5",
+      "brand": "l-oreal",
+      "categoryName": "Dermocosmetica",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/360/055/026/1400/front_fr.9.400.jpg",
+      "price": 14
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Anti-transpirant vanille 48H (maxi format)",
+      "brand": "Ushaia",
+      "categoryName": "Dermocosmetica",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/360/055/019/7716/front_fr.6.400.jpg",
+      "price": 14
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "AUCHAN BABY : Couches taille 1 x 22",
+      "brand": "Auchan Baby",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/359/671/044/7626/front_fr.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "AUCHAN BABY : Couches taille 2 x 36",
+      "brand": "Auchan Baby",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/359/671/032/4972/front_fr.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Baby Diaper XL",
+      "brand": "Pampers",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/498/717/616/4155/front_en.5.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Baby-dry 3 6-10 kg",
+      "brand": "Pampers",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/401/540/040/6211/front_en.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Bleier klasse 1 (2-5 kg)",
+      "brand": "Pampers",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/870/021/666/4448/front_nb.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Bleier klasse 3 (5-9 kg)",
+      "brand": "Lev vel",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/703/206/975/5075/front_nb.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Bleier størrelse 2 (3-6 kg)",
+      "brand": "LilleGo’",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/703/562/002/8489/front_en.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Bleier størrelse 2 (4-8 kg)",
+      "brand": "Pampers",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/870/021/666/4509/front_nb.4.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Bleier størrelse 3 (6-10 kg)",
+      "brand": "Pampers",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/870/021/666/5162/front_nb.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Bleier størrelse 3 (6-10kg)",
+      "brand": "Pampers",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/870/021/666/4844/front_nb.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Bleier, klasse 1 (2-4 kg)",
+      "brand": "Lev vel",
+      "categoryName": "Infantil",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/703/206/975/5051/front_nb.3.400.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Carbon Protect Anti-Transpirant",
+      "brand": "L'OREAL Men Expert",
+      "categoryName": "Dermocosmetica",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/360/052/374/1465/front_de.7.400.jpg",
+      "price": 14
+    },
+    {
+      "businessCode": "FARMACIA",
+      "storeName": "Botica Salud Plus",
+      "itemName": "Charbon Végétal",
+      "brand": "Arkopharma",
+      "categoryName": "Vitaminas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/134/009/335/02492/front_fr.3.400.jpg",
+      "price": 22
+    },
+    {
+      "businessCode": "restaurant",
+      "storeName": "FastGo",
+      "itemName": "Juice Edición 2026 6",
+      "brand": null,
+      "categoryName": "Bebidas",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/groceries/juice/1.webp",
+      "price": 4
+    },
+    {
+      "businessCode": "restaurant",
+      "storeName": "FastGo",
+      "itemName": "Nescafe Coffee Presentación Familiar 6",
+      "brand": null,
+      "categoryName": "Bebidas",
+      "imageUrl": "https://cdn.dummyjson.com/product-images/groceries/nescafe-coffee/1.webp",
+      "price": 7.99
+    },
+    {
+      "businessCode": "restaurant",
+      "storeName": "FastGo",
+      "itemName": "Tahini Lentils",
+      "brand": null,
+      "categoryName": "Hamburguesas",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/vpxyqt1511464175.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "restaurant",
+      "storeName": "FastGo",
+      "itemName": "Venezuelan Shredded Beef",
+      "brand": null,
+      "categoryName": "Brosther",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/mq27gf1764436795.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "restaurant",
+      "storeName": "FastGo",
+      "itemName": "Venezuelan turnovers",
+      "brand": null,
+      "categoryName": "Brosther",
+      "imageUrl": "https://www.themealdb.com/images/media/meals/zjtfp31764440795.jpg",
+      "price": 30
+    },
+    {
+      "businessCode": "restaurant",
+      "storeName": "FastGo",
+      "itemName": "water Pack x3 6",
+      "brand": null,
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/628/110/327/1618/front_en.3.400.jpg",
+      "price": 8
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Arena de gato antibacterias",
+      "brand": "Nuske",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/841/223/900/0973/front_es.3.400.jpg",
+      "price": 7.09
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Arena de gatos",
+      "brand": "Sanicat",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/841/151/480/5876/front_es.3.400.jpg",
+      "price": 6.16
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Bahamas",
+      "brand": null,
+      "categoryName": "Lacteos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/376/014/664/5127/front_fr.3.400.jpg",
+      "price": 12
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "banaan",
+      "brand": "supreme",
+      "categoryName": "Lacteos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/490/250/552/5643/front_nl.3.400.jpg",
+      "price": 12
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "banane portable",
+      "brand": "penn",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/761/070/062/6283/front_fr.7.400.jpg",
+      "price": 14.57
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Best Friend Toys Chap Tøyleke",
+      "brand": "JENSEN & CO AS",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/570/055/115/1323/front_en.3.400.jpg",
+      "price": 8.82
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Best Friend Toys Chase Katteleke",
+      "brand": "JENSEN & CO AS",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/570/055/125/0651/front_en.3.400.jpg",
+      "price": 3.41
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Best Friend Toys Frisbee Hundeleke",
+      "brand": "JENSEN & CO AS",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/570/055/115/1590/front_en.3.400.jpg",
+      "price": 3.14
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Best Friend Toys Gummiball",
+      "brand": "JENSEN & CO AS",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/570/055/115/1521/front_en.3.400.jpg",
+      "price": 12.34
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Best Friend Toys Pig Hundeleke",
+      "brand": "JENSEN & CO AS",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/570/055/115/1750/front_en.3.400.jpg",
+      "price": 5.13
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Best Friend Toys Rope Tauleke",
+      "brand": "JENSEN & CO AS",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/570/055/115/1552/front_en.3.400.jpg",
+      "price": 11.4
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Betterave jaune Golden eye",
+      "brand": "Gartenland",
+      "categoryName": "Lacteos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/405/648/917/1614/front_fr.4.400.jpg",
+      "price": 12
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Bloc notes petits carreaux 21,0 x 29.6 cm",
+      "brand": null,
+      "categoryName": "Lacteos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/303/792/018/2001/front_fr.3.400.jpg",
+      "price": 12
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Cat Comfy Apple Scent",
+      "brand": "Cat Comfy",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/885/047/762/7055/front_en.3.400.jpg",
+      "price": 13.6
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Cat litter",
+      "brand": "Biokat's",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/400/206/461/3840/front_nl.3.400.jpg",
+      "price": 3.3
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Cat Litter Pan",
+      "brand": null,
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/007/944/100/4007/front_en.3.400.jpg",
+      "price": 10.54
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Chou Cabus Cœur de Bœuf des Vertus",
+      "brand": "Caillard",
+      "categoryName": "Lacteos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/353/982/980/4317/front_fr.4.400.jpg",
+      "price": 12
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Chou de Milan Gros des Vertus",
+      "brand": "Caillard",
+      "categoryName": "Lacteos",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/353/982/980/4393/front_fr.4.400.jpg",
+      "price": 12
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Cif crème",
+      "brand": "cif",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/871/256/103/1820/front_fr.32.400.jpg",
+      "price": 11.32
+    },
+    {
+      "businessCode": "store",
+      "storeName": "Super Market Don Pepe",
+      "itemName": "Clump & Seal Cat Litter",
+      "brand": "Arm & Hammer",
+      "categoryName": "Bebidas",
+      "imageUrl": "https://images.openproductsfacts.org/images/products/003/320/000/9924/front_en.5.400.jpg",
+      "price": 9.7
+    }
+  ]
+}

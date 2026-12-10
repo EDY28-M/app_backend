@@ -15,7 +15,10 @@ export enum OtpChannelDto {
 }
 
 export class SendOtpDto {
-  @ApiProperty({ example: '+51962345678', description: 'Teléfono o email destino' })
+  @ApiProperty({
+    example: '+51962345678',
+    description: 'Teléfono o email destino',
+  })
   @IsString()
   @IsNotEmpty()
   target: string;

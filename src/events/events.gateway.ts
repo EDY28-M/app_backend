@@ -18,10 +18,28 @@ interface JwtHandshakePayload {
   roles?: string[];
 }
 
+export interface RiderLocationUpdatedPayload {
+  order_id: string;
+  customer_user_id: string;
+  lat: number;
+  lng: number;
+  heading: number | null;
+  speed_kph: number | null;
+  accuracy_meters: number | null;
+  recorded_at: string;
+}
+
+// shortcut: add @socket.io/redis-adapter before running multiple backend replicas
+// so room emissions fan out across instances.
 @WebSocketGateway({
   cors: {
-    origin: '*', // Permitir todos para Flutter y React
-    credentials: true,
+    origin:
+      process.env.NODE_ENV === 'production'
+        ? (process.env.CORS_ORIGINS ?? '')
+            .split(',')
+            .map((value) => value.trim())
+            .filter(Boolean)
+        : '*',
   },
 })
 export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -65,20 +83,28 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     // Same rule as JwtStrategy.validate(): a still-valid token for a deleted or
     // deactivated account must not keep a live connection.
-    const user = await this.prisma.users.findUnique({
-      where: { id: userId },
-      select: { status: true },
-    });
-    if (!user || user.status !== 'active') {
-      this.logger.warn(`Cliente ${client.id} rechazado: usuario inactivo`);
-      client.disconnect(true);
-      return;
-    }
+    try {
+      const user = await this.prisma.users.findUnique({
+        where: { id: userId },
+        select: { status: true },
+      });
+      if (!user || user.status !== 'active') {
+        this.logger.warn(`Cliente ${client.id} rechazado: usuario inactivo`);
+        client.disconnect(true);
+        return;
+      }
 
-    await client.join(`user_${userId}`);
-    this.logger.log(
-      `Cliente ${client.id} autenticado y unido a user_${userId}`,
-    );
+      await client.join(`user_${userId}`);
+      this.logger.log(
+        `Cliente ${client.id} autenticado y unido a user_${userId}`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to initialize WebSocket connection for client ${client.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      client.disconnect(true);
+    }
   }
 
   handleDisconnect(client: Socket) {
@@ -90,5 +116,12 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server
       .to(`user_${payload.customer_user_id}`)
       .emit('order_status_changed', payload);
+  }
+
+  emitRiderLocationUpdated(payload: RiderLocationUpdatedPayload) {
+    const { customer_user_id, ...eventPayload } = payload;
+    this.server
+      ?.to(`user_${customer_user_id}`)
+      .emit('rider_location_updated', eventPayload);
   }
 }

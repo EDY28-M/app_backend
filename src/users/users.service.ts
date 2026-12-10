@@ -52,14 +52,18 @@ export class UsersService {
     });
     if (!user) throw new NotFoundException('Usuario no encontrado');
 
-    if (dto.email && dto.email !== user.email) {
+    const emailChanged = Boolean(dto.email && dto.email !== user.email);
+    if (emailChanged) {
       const exists = await this.prisma.users.findUnique({
         where: { email: dto.email },
       });
       if (exists) throw new ConflictException('El email ya está en uso');
     }
 
-    if (dto.phone_e164 && dto.phone_e164 !== user.phone_e164) {
+    const phoneChanged = Boolean(
+      dto.phone_e164 && dto.phone_e164 !== user.phone_e164,
+    );
+    if (phoneChanged) {
       const exists = await this.prisma.users.findUnique({
         where: { phone_e164: dto.phone_e164 },
       });
@@ -71,8 +75,11 @@ export class UsersService {
       data: {
         ...(dto.first_name && { first_name: dto.first_name }),
         ...(dto.last_name !== undefined && { last_name: dto.last_name }),
-        ...(dto.email && { email: dto.email }),
-        ...(dto.phone_e164 && { phone_e164: dto.phone_e164 }),
+        ...(emailChanged && { email: dto.email, is_email_verified: false }),
+        ...(phoneChanged && {
+          phone_e164: dto.phone_e164,
+          is_phone_verified: false,
+        }),
         ...(dto.photo_url !== undefined && { photo_url: dto.photo_url }),
       },
       select: {
@@ -174,7 +181,7 @@ export class UsersService {
       where: {
         user_id: userId,
         role_id: role.id,
-        scope_type: dto.scope_type as any,
+        scope_type: dto.scope_type,
         scope_id: dto.scope_id || null,
       },
     });
@@ -184,7 +191,7 @@ export class UsersService {
       data: {
         user_id: userId,
         role_id: role.id,
-        scope_type: dto.scope_type as any,
+        scope_type: dto.scope_type,
         scope_id: dto.scope_id || null,
       },
     });
@@ -201,8 +208,7 @@ export class UsersService {
     const userRole = await this.prisma.user_roles.findFirst({
       where: { user_id: userId, role_id: role.id },
     });
-    if (!userRole)
-      throw new NotFoundException('El usuario no tiene este rol');
+    if (!userRole) throw new NotFoundException('El usuario no tiene este rol');
 
     await this.prisma.user_roles.delete({ where: { id: userRole.id } });
 

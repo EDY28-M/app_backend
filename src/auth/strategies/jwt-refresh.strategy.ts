@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Request } from 'express';
+import { JwtPayload } from './jwt.strategy';
 
 @Injectable()
 export class JwtRefreshStrategy extends PassportStrategy(
@@ -18,7 +19,10 @@ export class JwtRefreshStrategy extends PassportStrategy(
     });
   }
 
-  async validate(req: Request, payload: any) {
+  validate(
+    req: Request<unknown, unknown, { refresh_token?: string }>,
+    payload: JwtPayload & { jti?: string },
+  ) {
     const refreshToken = req.body.refresh_token;
     return { ...payload, refreshToken };
   }

@@ -1,4 +1,11 @@
-import { IsEmail, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class LoginDto {
@@ -16,7 +23,9 @@ export class LoginDto {
 
   @ApiPropertyOptional({ example: 'MiPassword123' })
   @IsOptional()
+  @IsString()
   @MinLength(6)
+  @MaxLength(72)
   password?: string;
 
   @ApiPropertyOptional({ description: 'Código OTP de 6 dígitos' })

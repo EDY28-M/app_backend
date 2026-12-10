@@ -1,24 +1,36 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
+import type { users, otp_purpose_type } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { OAuth2Client } from 'google-auth-library';
+import * as crypto from 'crypto';
+import { OAuth2Client, TokenPayload } from 'google-auth-library';
 import { Twilio } from 'twilio';
 import { PrismaService } from '../prisma/prisma.service';
+import { LoyaltyService } from '../loyalty/loyalty.service';
 import {
   RegisterDto,
+  AuthProviderDto,
   LoginDto,
+  OtpChannelDto,
   SendOtpDto,
   VerifyOtpDto,
   GoogleAuthDto,
 } from './dto';
 import { JwtPayload } from './strategies/jwt.strategy';
+
+const MAX_OTP_FAILED_ATTEMPTS = 5;
+const OTP_LOCKOUT_TTL_MS = 15 * 60 * 1000;
+const OTP_ATTEMPTS_MAX_ENTRIES = 5_000;
+const TWILIO_HTTP_TIMEOUT_MS = 5_000;
 
 @Injectable()
 export class AuthService {
@@ -26,21 +38,30 @@ export class AuthService {
   private readonly googleClient: OAuth2Client;
   private readonly twilioClient: Twilio | null;
   private readonly twilioPhone: string | null;
+  // shortcut: in-memory OTP attempt lockout; move to Redis for shared lockout across instances
+  private readonly otpFailedAttempts = new Map<
+    string,
+    { count: number; expiresAt: number }
+  >();
 
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
     private configService: ConfigService,
+    private readonly loyaltyService: LoyaltyService,
   ) {
     const clientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
     this.googleClient = new OAuth2Client(clientId);
 
     const accountSid = this.configService.get<string>('TWILIO_ACCOUNT_SID');
     const authToken = this.configService.get<string>('TWILIO_AUTH_TOKEN');
-    this.twilioPhone = this.configService.get<string>('TWILIO_PHONE_NUMBER') || null;
+    this.twilioPhone =
+      this.configService.get<string>('TWILIO_PHONE_NUMBER') || null;
 
     if (accountSid && authToken) {
-      this.twilioClient = new Twilio(accountSid, authToken);
+      this.twilioClient = new Twilio(accountSid, authToken, {
+        timeout: TWILIO_HTTP_TIMEOUT_MS,
+      });
       this.logger.log('Twilio configurado correctamente');
     } else {
       this.twilioClient = null;
@@ -48,6 +69,35 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
+    if (dto.auth_provider === AuthProviderDto.GOOGLE) {
+      if (!dto.google_token) {
+        throw new BadRequestException('Se requiere un token de Google');
+      }
+      return this.googleAuth({ id_token: dto.google_token });
+    }
+
+    if (
+      dto.auth_provider === AuthProviderDto.EMAIL &&
+      (!dto.email || !dto.password)
+    ) {
+      throw new BadRequestException(
+        'Email y contraseña son requeridos para registro con email',
+      );
+    }
+
+    if (dto.auth_provider === AuthProviderDto.PHONE) {
+      if (!dto.phone_e164) {
+        throw new BadRequestException(
+          'El teléfono es requerido para registro con teléfono',
+        );
+      }
+      if (!dto.otp_code) {
+        throw new BadRequestException(
+          'El código OTP es requerido para registro con teléfono',
+        );
+      }
+    }
+
     if (dto.phone_e164) {
       const exists = await this.prisma.users.findUnique({
         where: { phone_e164: dto.phone_e164 },
@@ -62,39 +112,60 @@ export class AuthService {
       if (exists) throw new ConflictException('El email ya está registrado');
     }
 
+    if (
+      dto.auth_provider === AuthProviderDto.PHONE &&
+      dto.phone_e164 &&
+      dto.otp_code
+    ) {
+      await this.verifyOtpInternal(dto.phone_e164, dto.otp_code, 'register');
+    }
+
     let passwordHash: string | null = null;
     if (dto.password) {
       passwordHash = await bcrypt.hash(dto.password, 10);
     }
 
-    const user = await this.prisma.users.create({
-      data: {
-        first_name: dto.first_name,
-        last_name: dto.last_name,
-        phone_e164: dto.phone_e164,
-        email: dto.email,
-        password_hash: passwordHash,
-        auth_provider: dto.auth_provider as any,
-        status: 'active',
-      },
-    });
+    const userId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const tokens = await this.generateTokens(userId, ['customer'], sessionId);
 
-    const customerRole = await this.prisma.roles.findUnique({
-      where: { code: 'customer' },
-    });
-
-    if (customerRole) {
-      await this.prisma.user_roles.create({
+    const user = await this.prisma.$transaction(async (tx) => {
+      const createdUser = await tx.users.create({
         data: {
-          user_id: user.id,
-          role_id: customerRole.id,
-          scope_type: 'platform',
+          id: userId,
+          first_name: dto.first_name,
+          last_name: dto.last_name,
+          phone_e164: dto.phone_e164,
+          email: dto.email,
+          password_hash: passwordHash,
+          auth_provider: dto.auth_provider,
+          status: 'active',
+          is_phone_verified: dto.auth_provider === AuthProviderDto.PHONE,
         },
       });
-    }
 
-    const tokens = await this.generateTokens(user.id, ['customer']);
-    await this.createSession(user.id, tokens.refresh_token);
+      const customerRole = await tx.roles.findUnique({
+        where: { code: 'customer' },
+      });
+
+      if (customerRole) {
+        await tx.user_roles.create({
+          data: {
+            user_id: createdUser.id,
+            role_id: customerRole.id,
+            scope_type: 'platform',
+          },
+        });
+      }
+
+      await tx.user_sessions.create({
+        data: this.sessionData(sessionId, createdUser.id, tokens.refresh_token),
+      });
+
+      return createdUser;
+    });
+
+    await this._grantWelcomeLoyalty(user.id);
 
     return {
       user: {
@@ -109,7 +180,7 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    let user: any;
+    let user: users | null = null;
 
     if (dto.phone_e164) {
       user = await this.prisma.users.findUnique({
@@ -144,9 +215,7 @@ export class AuthService {
         'login',
       );
     } else {
-      throw new BadRequestException(
-        'Debes proporcionar password o otp_code',
-      );
+      throw new BadRequestException('Debes proporcionar password o otp_code');
     }
 
     await this.prisma.users.update({
@@ -155,8 +224,9 @@ export class AuthService {
     });
 
     const roles = await this.getUserRoles(user.id);
-    const tokens = await this.generateTokens(user.id, roles);
-    await this.createSession(user.id, tokens.refresh_token);
+    const sessionId = crypto.randomUUID();
+    const tokens = await this.generateTokens(user.id, roles, sessionId);
+    await this.createSession(sessionId, user.id, tokens.refresh_token);
 
     return {
       user: {
@@ -171,7 +241,26 @@ export class AuthService {
   }
 
   async sendOtp(dto: SendOtpDto) {
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const provider = this.configService.get<string>('OTP_PROVIDER', 'local');
+    if (provider !== 'local' && provider !== 'twilio') {
+      throw new BadRequestException('Proveedor OTP no configurado');
+    }
+    if (provider === 'local' && process.env.NODE_ENV === 'production') {
+      throw new BadRequestException('Proveedor OTP no disponible');
+    }
+    if (provider === 'twilio') {
+      if (dto.channel !== OtpChannelDto.SMS) {
+        throw new BadRequestException(
+          'El proveedor Twilio solo soporta el canal SMS',
+        );
+      }
+      if (!this.twilioClient || !this.twilioPhone) {
+        throw new BadRequestException(
+          'Twilio no configurado. Revisa TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN y TWILIO_PHONE_NUMBER en .env',
+        );
+      }
+    }
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
     const codeHash = await bcrypt.hash(otpCode, 10);
     const expiryMinutes = this.configService.get<number>(
       'OTP_EXPIRY_MINUTES',
@@ -190,14 +279,12 @@ export class AuthService {
       data: {
         user_id: userId,
         target: dto.target,
-        channel: dto.channel as any,
-        purpose: dto.purpose as any,
+        channel: dto.channel,
+        purpose: dto.purpose,
         code_hash: codeHash,
         expires_at: new Date(Date.now() + expiryMinutes * 60 * 1000),
       },
     });
-
-    const provider = this.configService.get<string>('OTP_PROVIDER', 'local');
 
     if (provider === 'twilio') {
       if (!this.twilioClient || !this.twilioPhone) {
@@ -213,11 +300,19 @@ export class AuthService {
           to: dto.target,
         });
         this.logger.log(`SMS enviado a ${dto.target} via Twilio`);
-      } catch (error: any) {
-        this.logger.error(`Error enviando SMS via Twilio: ${error?.message}`);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Error enviando SMS via Twilio: ${message}`);
         // Twilio Trial: solo envía a números verificados (códigos 21608, 21614)
-        const code = error?.code ?? error?.status;
-        if (code === 21608 || code === 21614 || error?.message?.includes('verified')) {
+        const code =
+          typeof error === 'object' && error !== null
+            ? 'code' in error
+              ? error.code
+              : 'status' in error
+                ? error.status
+                : undefined
+            : undefined;
+        if (code === 21608 || code === 21614 || message.includes('verified')) {
           throw new BadRequestException(
             'Cuenta Twilio Trial: solo puedes enviar SMS a números verificados. ' +
               'Añade el número en https://console.twilio.com o usa OTP_PROVIDER=local para pruebas.',
@@ -234,7 +329,9 @@ export class AuthService {
     return {
       message: 'Código OTP enviado',
       expires_in_seconds: expiryMinutes * 60,
-      ...(provider === 'local' ? { dev_code: otpCode } : {}),
+      ...(provider === 'local' && process.env.NODE_ENV !== 'production'
+        ? { dev_code: otpCode }
+        : {}),
     };
   }
 
@@ -261,7 +358,7 @@ export class AuthService {
       );
     }
 
-    let payload: any;
+    let payload: TokenPayload | undefined;
     try {
       const ticket = await this.googleClient.verifyIdToken({
         idToken: dto.id_token,
@@ -269,81 +366,128 @@ export class AuthService {
       });
       payload = ticket.getPayload();
     } catch {
-      throw new UnauthorizedException(
-        'Token de Google inválido o expirado',
-      );
+      throw new UnauthorizedException('Token de Google inválido o expirado');
     }
 
     if (!payload || !payload.sub) {
-      throw new UnauthorizedException('No se pudo verificar la identidad de Google');
+      throw new UnauthorizedException(
+        'No se pudo verificar la identidad de Google',
+      );
     }
 
     const googleSub = payload.sub;
     const email = payload.email || null;
+    const emailVerified = payload.email_verified === true;
     const firstName = payload.given_name || payload.name || 'Usuario';
     const lastName = payload.family_name || null;
     const photoUrl = payload.picture || null;
 
-    let user = await this.prisma.users.findUnique({
-      where: { google_sub: googleSub },
-    });
-
-    if (!user && email) {
-      user = await this.prisma.users.findUnique({
-        where: { email },
-      });
-      if (user) {
-        await this.prisma.users.update({
-          where: { id: user.id },
-          data: {
-            google_sub: googleSub,
-            photo_url: user.photo_url || photoUrl,
-            is_email_verified: true,
-          },
+    const { user, isNewUser, createdNewUser, tokens } =
+      await this.prisma.$transaction(async (tx) => {
+        let existingUser = await tx.users.findUnique({
+          where: { google_sub: googleSub },
         });
-      }
-    }
+        let created = false;
 
-    if (!user) {
-      user = await this.prisma.users.create({
-        data: {
-          google_sub: googleSub,
-          email,
-          first_name: firstName,
-          last_name: lastName,
-          photo_url: photoUrl,
-          auth_provider: 'google',
-          status: 'active',
-          is_email_verified: !!email,
-        },
-      });
+        if (!existingUser && email && emailVerified) {
+          existingUser = await tx.users.findUnique({
+            where: { email },
+          });
+          if (existingUser) {
+            if (
+              existingUser.status !== 'active' ||
+              (existingUser.google_sub &&
+                existingUser.google_sub !== googleSub)
+            ) {
+              throw new UnauthorizedException(
+                'Cuenta no disponible para vinculación',
+              );
+            }
+            existingUser = await tx.users.update({
+              where: {
+                id: existingUser.id,
+                status: 'active',
+                AND: [{ google_sub: existingUser.google_sub }],
+              },
+              data: {
+                google_sub: googleSub,
+                photo_url: existingUser.photo_url || photoUrl,
+                is_email_verified: true,
+              },
+            });
+          }
+        }
 
-      const customerRole = await this.prisma.roles.findUnique({
-        where: { code: 'customer' },
-      });
-      if (customerRole) {
-        await this.prisma.user_roles.create({
-          data: {
-            user_id: user.id,
-            role_id: customerRole.id,
-            scope_type: 'platform',
-          },
+        if (!existingUser) {
+          existingUser = await tx.users.create({
+            data: {
+              google_sub: googleSub,
+              email,
+              first_name: firstName,
+              last_name: lastName,
+              photo_url: photoUrl,
+              auth_provider: 'google',
+              status: 'active',
+              is_email_verified: !!email && emailVerified,
+            },
+          });
+          created = true;
+
+          const customerRole = await tx.roles.findUnique({
+            where: { code: 'customer' },
+          });
+          if (customerRole) {
+            await tx.user_roles.create({
+              data: {
+                user_id: existingUser.id,
+                role_id: customerRole.id,
+                scope_type: 'platform',
+              },
+            });
+          }
+        }
+
+        if (existingUser.status !== 'active') {
+          throw new UnauthorizedException('Cuenta suspendida o eliminada');
+        }
+
+        const firstLogin = !existingUser.last_login_at;
+
+        await tx.users.update({
+          where: { id: existingUser.id },
+          data: { last_login_at: new Date() },
         });
-      }
+
+        const userRoles = await tx.user_roles.findMany({
+          where: { user_id: existingUser.id },
+          include: { roles: true },
+        });
+        const roles = userRoles.map((ur) => ur.roles.code);
+        const sessionId = crypto.randomUUID();
+        const issuedTokens = await this.generateTokens(
+          existingUser.id,
+          roles,
+          sessionId,
+        );
+        await tx.user_sessions.create({
+          data: this.sessionData(
+            sessionId,
+            existingUser.id,
+            issuedTokens.refresh_token,
+          ),
+        });
+
+        return {
+          user: existingUser,
+          isNewUser: firstLogin,
+          createdNewUser: created,
+          tokens: issuedTokens,
+        };
+      });
+
+    if (createdNewUser) {
+      await this._grantWelcomeLoyalty(user.id);
     }
-
-    if (user.status !== 'active') {
-      throw new UnauthorizedException('Cuenta suspendida o eliminada');
-    }
-
-    await this.prisma.users.update({
-      where: { id: user.id },
-      data: { last_login_at: new Date() },
-    });
-
-    const roles = await this.getUserRoles(user.id);
-    const tokens = await this.generateTokens(user.id, roles);
-    await this.createSession(user.id, tokens.refresh_token);
 
     return {
       user: {
@@ -354,28 +498,56 @@ export class AuthService {
         phone_e164: user.phone_e164,
         photo_url: user.photo_url,
       },
-      is_new_user: !user.last_login_at,
+      is_new_user: isNewUser,
       ...tokens,
     };
   }
 
   async refreshTokens(refreshToken: string) {
     try {
-      const payload = this.jwtService.verify(refreshToken, {
-        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
-      });
-
-      const session = await this.prisma.user_sessions.findFirst({
-        where: {
-          user_id: payload.sub,
-          revoked_at: null,
-          expires_at: { gt: new Date() },
+      const payload = this.jwtService.verify<JwtPayload & { jti?: string }>(
+        refreshToken,
+        {
+          secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
         },
-        orderBy: { created_at: 'desc' },
+      );
+
+      const jti = payload?.jti;
+      if (!jti || typeof jti !== 'string' || typeof payload.sub !== 'string') {
+        throw new UnauthorizedException('Refresh token inválido o expirado');
+      }
+
+      const session = await this.prisma.user_sessions.findUnique({
+        where: { id: jti },
       });
 
-      if (!session) {
+      if (!session || session.user_id !== payload.sub) {
         throw new UnauthorizedException('Sesión no válida o expirada');
+      }
+
+      if (session.revoked_at) {
+        // Replay detected: revoke all active sessions for this user.
+        await this.prisma.user_sessions.updateMany({
+          where: { user_id: session.user_id, revoked_at: null },
+          data: { revoked_at: new Date() },
+        });
+        throw new UnauthorizedException('Sesión revocada');
+      }
+
+      if (session.expires_at <= new Date()) {
+        throw new UnauthorizedException('Sesión no válida o expirada');
+      }
+
+      const expectedHash = Buffer.from(session.refresh_token_hash, 'utf8');
+      const providedHash = Buffer.from(
+        this.hashRefreshToken(refreshToken),
+        'utf8',
+      );
+      if (
+        expectedHash.length !== providedHash.length ||
+        !crypto.timingSafeEqual(expectedHash, providedHash)
+      ) {
+        throw new UnauthorizedException('Refresh token inválido o expirado');
       }
 
       const user = await this.prisma.users.findUnique({
@@ -385,17 +557,29 @@ export class AuthService {
         throw new UnauthorizedException('Usuario no válido');
       }
 
-      await this.prisma.user_sessions.update({
-        where: { id: session.id },
-        data: { revoked_at: new Date() },
+      const roles = await this.getUserRoles(user.id);
+      const newSessionId = crypto.randomUUID();
+      const tokens = await this.generateTokens(user.id, roles, newSessionId);
+      await this.prisma.$transaction(async (tx) => {
+        const revoked = await tx.user_sessions.updateMany({
+          where: {
+            id: session.id,
+            revoked_at: null,
+            expires_at: { gt: new Date() },
+          },
+          data: { revoked_at: new Date() },
+        });
+        if (revoked.count !== 1) {
+          throw new UnauthorizedException('Sesión no válida o expirada');
+        }
+        await tx.user_sessions.create({
+          data: this.sessionData(newSessionId, user.id, tokens.refresh_token),
+        });
       });
 
-      const roles = await this.getUserRoles(user.id);
-      const tokens = await this.generateTokens(user.id, roles);
-      await this.createSession(user.id, tokens.refresh_token);
-
       return tokens;
-    } catch {
+    } catch (err) {
+      if (err instanceof UnauthorizedException) throw err;
       throw new UnauthorizedException('Refresh token inválido o expirado');
     }
   }
@@ -408,38 +592,70 @@ export class AuthService {
     return { message: 'Sesión cerrada correctamente' };
   }
 
+  private async _grantWelcomeLoyalty(userId: string) {
+    try {
+      await this.loyaltyService.createWelcomeAccount(userId);
+    } catch (err) {
+      this.logger.error(
+        `No se pudo crear la cuenta de lealtad user=${userId}`,
+        err,
+      );
+    }
+  }
+
+  private hashRefreshToken(refreshToken: string): string {
+    return crypto.createHash('sha256').update(refreshToken).digest('hex');
+  }
+
   private async generateTokens(
     userId: string,
     roles: string[],
+    sessionId: string,
   ): Promise<{ access_token: string; refresh_token: string }> {
     const payload: JwtPayload = { sub: userId, roles };
 
     const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(payload as any, {
+      this.jwtService.signAsync(payload, {
         secret: this.configService.getOrThrow<string>('JWT_SECRET'),
-        expiresIn: this.configService.get('JWT_EXPIRES_IN', '15m') as any,
+        expiresIn: this.configService.get<
+          NonNullable<JwtSignOptions['expiresIn']>
+        >('JWT_EXPIRES_IN', '15m'),
       }),
-      this.jwtService.signAsync(payload as any, {
-        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
-        expiresIn: this.configService.get('JWT_REFRESH_EXPIRES_IN', '7d') as any,
-      }),
+      this.jwtService.signAsync(
+        { ...payload, jti: sessionId },
+        {
+          secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+          expiresIn: this.configService.get<
+            NonNullable<JwtSignOptions['expiresIn']>
+          >('JWT_REFRESH_EXPIRES_IN', '7d'),
+        },
+      ),
     ]);
 
     return { access_token: accessToken, refresh_token: refreshToken };
   }
 
-  private async createSession(userId: string, refreshToken: string) {
-    const tokenHash = await bcrypt.hash(refreshToken, 10);
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7);
-
+  private async createSession(
+    sessionId: string,
+    userId: string,
+    refreshToken: string,
+  ) {
     await this.prisma.user_sessions.create({
-      data: {
-        user_id: userId,
-        refresh_token_hash: tokenHash,
-        expires_at: expiresAt,
-      },
+      data: this.sessionData(sessionId, userId, refreshToken),
     });
+  }
+
+  private sessionData(sessionId: string, userId: string, refreshToken: string) {
+    const payload = this.jwtService.decode<{ exp?: number }>(refreshToken);
+    if (typeof payload?.exp !== 'number') {
+      throw new Error('Refresh token sin expiración');
+    }
+    return {
+      id: sessionId,
+      user_id: userId,
+      refresh_token_hash: this.hashRefreshToken(refreshToken),
+      expires_at: new Date(payload.exp * 1000),
+    };
   }
 
   private async getUserRoles(userId: string): Promise<string[]> {
@@ -450,35 +666,70 @@ export class AuthService {
     return userRoles.map((ur) => ur.roles.code);
   }
 
+  private recordOtpFailure(attemptKey: string): void {
+    const now = Date.now();
+    const existing = this.otpFailedAttempts.get(attemptKey);
+    const nextCount =
+      existing && existing.expiresAt > now ? existing.count + 1 : 1;
+    if (this.otpFailedAttempts.has(attemptKey)) {
+      this.otpFailedAttempts.delete(attemptKey);
+    } else if (this.otpFailedAttempts.size >= OTP_ATTEMPTS_MAX_ENTRIES) {
+      const oldestKey = this.otpFailedAttempts.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.otpFailedAttempts.delete(oldestKey);
+      }
+    }
+    this.otpFailedAttempts.set(attemptKey, {
+      count: nextCount,
+      expiresAt: now + OTP_LOCKOUT_TTL_MS,
+    });
+  }
+
   private async verifyOtpInternal(
     target: string,
     code: string,
-    purpose: string,
+    purpose: otp_purpose_type,
   ): Promise<boolean> {
+    const attemptKey = `${target}:${purpose}`;
+    const attempts = this.otpFailedAttempts.get(attemptKey);
+    if (attempts) {
+      if (attempts.expiresAt <= Date.now()) {
+        this.otpFailedAttempts.delete(attemptKey);
+      } else if (attempts.count >= MAX_OTP_FAILED_ATTEMPTS) {
+        throw new HttpException(
+          'Demasiados intentos fallidos. Intenta nuevamente más tarde.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+
     const otp = await this.prisma.otp_verifications.findFirst({
       where: {
         target,
-        purpose: purpose as any,
-        consumed_at: null,
-        expires_at: { gt: new Date() },
+        purpose,
       },
-      orderBy: { created_at: 'desc' },
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
     });
 
-    if (!otp) {
+    if (!otp || otp.consumed_at || otp.expires_at <= new Date()) {
       throw new BadRequestException('OTP no encontrado o expirado');
     }
 
     const valid = await bcrypt.compare(code, otp.code_hash);
     if (!valid) {
+      this.recordOtpFailure(attemptKey);
       throw new BadRequestException('Código OTP incorrecto');
     }
 
-    await this.prisma.otp_verifications.update({
-      where: { id: otp.id },
+    const consumed = await this.prisma.otp_verifications.updateMany({
+      where: { id: otp.id, consumed_at: null, expires_at: { gt: new Date() } },
       data: { consumed_at: new Date() },
     });
+    if (consumed.count !== 1) {
+      throw new BadRequestException('OTP no encontrado o expirado');
+    }
 
+    this.otpFailedAttempts.delete(attemptKey);
     return true;
   }
 }

@@ -1,4 +1,8 @@
-import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -53,19 +57,25 @@ export class FavoritesService {
   async list(userId: string) {
     const favs = await this.prisma.customer_favorites.findMany({
       where: { user_id: userId },
-      include: {
+      select: {
         stores: {
-          include: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            cover_image_url: true,
+            avg_rating: true,
             business_categories: { select: { code: true, name: true } },
             store_branches: {
               where: { status: 'active' },
               take: 1,
-              include: {
+              select: {
+                id: true,
                 branch_catalog_items: {
                   where: { is_available: true },
                   take: 1,
-                  include: {
-                    catalog_items: { select: { image_url: true, name: true } },
+                  select: {
+                    catalog_items: { select: { image_url: true } },
                   },
                 },
               },
@@ -74,6 +84,7 @@ export class FavoritesService {
         },
       },
       orderBy: { created_at: 'desc' },
+      take: 200,
     });
 
     return favs.map((f) => ({
@@ -85,7 +96,8 @@ export class FavoritesService {
       branch_id: f.stores.store_branches[0]?.id ?? null,
       image_url:
         f.stores.cover_image_url ||
-        f.stores.store_branches[0]?.branch_catalog_items[0]?.catalog_items?.image_url ||
+        f.stores.store_branches[0]?.branch_catalog_items[0]?.catalog_items
+          ?.image_url ||
         null,
     }));
   }
@@ -101,6 +113,7 @@ export class FavoritesService {
     const favs = await this.prisma.customer_favorites.findMany({
       where: { user_id: userId },
       select: { store_id: true },
+      take: 200,
     });
     return favs.map((f) => f.store_id);
   }

@@ -1,4 +1,11 @@
-import { Controller, Get, Post, Delete, Param } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Param,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FavoritesService } from './favorites.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -22,13 +29,19 @@ export class FavoritesController {
 
   @Post(':storeId')
   @ApiOperation({ summary: 'Agregar tienda a favoritos' })
-  add(@CurrentUser('id') userId: string, @Param('storeId') storeId: string) {
+  add(
+    @CurrentUser('id') userId: string,
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+  ) {
     return this.favoritesService.add(userId, storeId);
   }
 
   @Delete(':storeId')
   @ApiOperation({ summary: 'Quitar tienda de favoritos' })
-  remove(@CurrentUser('id') userId: string, @Param('storeId') storeId: string) {
+  remove(
+    @CurrentUser('id') userId: string,
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+  ) {
     return this.favoritesService.remove(userId, storeId);
   }
 }

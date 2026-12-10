@@ -44,7 +44,7 @@ export const ORDER_STATUS_TRANSITIONS: OrderStatusTransition[] = [
   {
     from: order_status_type.accepted_by_store,
     to: order_status_type.cancelled,
-    sources: ['store', 'admin'],
+    sources: ['customer', 'store', 'admin'],
   },
   {
     from: order_status_type.preparing,

@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  MaxLength,
   MinLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -42,10 +43,19 @@ export class RegisterDto {
   @IsEmail()
   email?: string;
 
-  @ApiPropertyOptional({ example: 'MiPassword123', minLength: 6 })
+  @ApiPropertyOptional({ example: 'MiPassword123', minLength: 6, maxLength: 72 })
   @IsOptional()
+  @IsString()
   @MinLength(6)
+  @MaxLength(72)
   password?: string;
+
+  @ApiPropertyOptional({
+    description: '6-digit OTP code required for phone registration',
+  })
+  @IsOptional()
+  @IsString()
+  otp_code?: string;
 
   @ApiPropertyOptional({ description: 'Google ID token' })
   @IsOptional()

@@ -21,10 +21,7 @@ export class AddressesController {
 
   @Post()
   @ApiOperation({ summary: 'Crear nueva dirección' })
-  create(
-    @CurrentUser('id') userId: string,
-    @Body() dto: CreateAddressDto,
-  ) {
+  create(@CurrentUser('id') userId: string, @Body() dto: CreateAddressDto) {
     return this.addressesService.create(userId, dto);
   }
 

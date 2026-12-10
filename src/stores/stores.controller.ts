@@ -1,12 +1,48 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { StoresService } from './stores.service';
 import { Public } from '../common/decorators';
+import { NearbyStoresDto } from './dto/discovery.dto';
 
 @ApiTags('Stores')
 @Controller('stores')
 export class StoresController {
   constructor(private readonly storesService: StoresService) {}
+
+  private parseLimit(
+    limit: string | undefined,
+    defaultLimit?: number,
+    field = 'limit',
+  ): number {
+    if (limit === undefined) {
+      if (defaultLimit !== undefined) return defaultLimit;
+      throw new BadRequestException(`${field} debe ser un entero positivo`);
+    }
+    const value = Number(limit);
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new BadRequestException(`${field} debe ser un entero positivo`);
+    }
+    return Math.min(value, 100);
+  }
+
+  @Public()
+  @Get('nearby')
+  nearby(@Query() query: NearbyStoresDto) {
+    return this.storesService.findNearby(query);
+  }
+
+  @Public()
+  @Get(':id/branches')
+  branches(@Param('id', ParseUUIDPipe) id: string) {
+    return this.storesService.getBranches(id);
+  }
 
   @Public()
   @Get('categories')
@@ -25,24 +61,33 @@ export class StoresController {
   @Public()
   @Get('popular-products')
   @ApiOperation({ summary: 'Productos populares' })
-  findPopularProducts(@Query('limit') limit?: string) {
-    return this.storesService.findPopularProducts(limit ? parseInt(limit, 10) : 20);
+  findPopularProducts(
+    @Query('limit') limit?: string,
+    @Query('per_store') perStore?: string,
+  ) {
+    return this.storesService.findPopularProducts(
+      this.parseLimit(limit, 20),
+      perStore === undefined
+        ? undefined
+        : Math.min(this.parseLimit(perStore, undefined, 'per_store'), 15),
+    );
   }
 
   @Public()
   @Get('offers')
   @ApiOperation({ summary: 'Productos en oferta' })
   getOffers(@Query('limit') limit?: string) {
-    return this.storesService.getOffers(limit ? parseInt(limit, 10) : 30);
+    return this.storesService.getOffers(this.parseLimit(limit, 30));
   }
 
   @Public()
   @Get('catalog')
   @ApiOperation({ summary: 'Obtener catálogo de sucursal' })
   getCatalog(
-    @Query('store_id') storeId: string,
-    @Query('branch_id') branchId: string,
-    @Query('category_id') categoryId?: string,
+    @Query('store_id', new ParseUUIDPipe()) storeId: string,
+    @Query('branch_id', new ParseUUIDPipe()) branchId: string,
+    @Query('category_id', new ParseUUIDPipe({ optional: true }))
+    categoryId?: string,
   ) {
     return this.storesService.getCatalogItems(storeId, branchId, categoryId);
   }
@@ -54,8 +99,10 @@ export class StoresController {
     @Param('categoryCode') categoryCode: string,
     @Query('limit') limit?: string,
   ) {
-    const lim = limit ? parseInt(limit, 10) : 20;
-    return this.storesService.getProductsByCategory(categoryCode, lim);
+    return this.storesService.getProductsByCategory(
+      categoryCode,
+      this.parseLimit(limit, 20),
+    );
   }
 
   @Public()
@@ -68,7 +115,7 @@ export class StoresController {
   @Public()
   @Get(':id/product-categories')
   @ApiOperation({ summary: 'Obtener categorías de productos de una tienda' })
-  getStoreProductCategories(@Param('id') id: string) {
+  getStoreProductCategories(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.storesService.getStoreProductCategories(id);
   }
 }

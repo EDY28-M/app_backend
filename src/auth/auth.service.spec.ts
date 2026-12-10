@@ -1,0 +1,261 @@
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { createHash } from 'crypto';
+import * as bcrypt from 'bcrypt';
+import { AuthService } from './auth.service';
+import { AuthProviderDto, OtpChannelDto, OtpPurposeDto } from './dto';
+import { PrismaService } from '../prisma/prisma.service';
+import { LoyaltyService } from '../loyalty/loyalty.service';
+
+describe('AuthService regression checks', () => {
+  const jwt = new JwtService();
+  const config = new ConfigService({
+    JWT_SECRET: 'unit-test-access-secret',
+    JWT_REFRESH_SECRET: 'unit-test-refresh-secret',
+    JWT_REFRESH_EXPIRES_IN: '2h',
+    OTP_PROVIDER: 'local',
+  });
+  const prisma = {
+    otp_verifications: {
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+      create: jest.fn(),
+    },
+    user_sessions: {
+      findUnique: jest.fn(),
+      updateMany: jest.fn(),
+      create: jest.fn(),
+    },
+    users: { findUnique: jest.fn(), create: jest.fn(), findFirst: jest.fn() },
+    roles: { findUnique: jest.fn() },
+    user_roles: { findMany: jest.fn(), create: jest.fn() },
+    $transaction: jest.fn(),
+  };
+  const loyaltyService = { createWelcomeAccount: jest.fn() };
+  const service = new AuthService(
+    prisma as unknown as PrismaService,
+    jwt,
+    config,
+    loyaltyService as unknown as LoyaltyService,
+  );
+  const otpDto = {
+    target: '+51911111111',
+    code: '123456',
+    purpose: OtpPurposeDto.LOGIN,
+  };
+
+  beforeEach(() => jest.resetAllMocks());
+
+  it('rejects Google registration without a verified token', async () => {
+    await expect(
+      service.register({
+        first_name: 'Test',
+        auth_provider: AuthProviderDto.GOOGLE,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects the latest consumed OTP without falling back to an older one', async () => {
+    prisma.otp_verifications.findFirst.mockResolvedValue({
+      consumed_at: new Date(),
+      expires_at: new Date(Date.now() + 60_000),
+    });
+    await expect(service.verifyOtp(otpDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prisma.otp_verifications.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { target: otpDto.target, purpose: otpDto.purpose },
+      }),
+    );
+    expect(prisma.otp_verifications.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('allows only one of two concurrent OTP consumers', async () => {
+    prisma.otp_verifications.findFirst.mockResolvedValue({
+      id: 'otp',
+      consumed_at: null,
+      expires_at: new Date(Date.now() + 60_000),
+      code_hash: await bcrypt.hash(otpDto.code, 4),
+    });
+    prisma.otp_verifications.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const results = await Promise.allSettled([
+      service.verifyOtp(otpDto),
+      service.verifyOtp(otpDto),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+  });
+
+  it('blocks local OTP delivery in production', async () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      await expect(
+        service.sendOtp({
+          target: otpDto.target,
+          purpose: otpDto.purpose,
+          channel: OtpChannelDto.SMS,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.otp_verifications.create).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
+  });
+
+  function prepareRefresh() {
+    const token = jwt.sign(
+      { sub: 'user-1', jti: 'session-1' },
+      { secret: config.getOrThrow('JWT_REFRESH_SECRET'), expiresIn: '2h' },
+    );
+    prisma.user_sessions.findUnique.mockResolvedValue({
+      id: 'session-1',
+      user_id: 'user-1',
+      revoked_at: null,
+      expires_at: new Date(Date.now() + 60_000),
+      refresh_token_hash: createHash('sha256').update(token).digest('hex'),
+    });
+    prisma.users.findUnique.mockResolvedValue({
+      id: 'user-1',
+      status: 'active',
+    });
+    prisma.user_roles.findMany.mockResolvedValue([
+      { roles: { code: 'customer' } },
+    ]);
+    prisma.$transaction.mockImplementation(
+      (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+    );
+    return token;
+  }
+
+  it('rejects a second concurrent refresh and stores the actual JWT expiry', async () => {
+    const token = prepareRefresh();
+    prisma.user_sessions.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const results = await Promise.allSettled([
+      service.refreshTokens(token),
+      service.refreshTokens(token),
+    ]);
+    const success = results.find((r) => r.status === 'fulfilled');
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((r) => r.status === 'rejected');
+    expect(rejected?.reason as unknown).toBeInstanceOf(UnauthorizedException);
+    expect(prisma.user_sessions.create).toHaveBeenCalledTimes(1);
+    if (success?.status !== 'fulfilled')
+      throw new Error('Expected refresh to succeed');
+    const { exp } = jwt.decode<{ exp: number }>(success.value.refresh_token);
+    const [[sessionCall]] = prisma.user_sessions.create.mock.calls as Array<
+      [{ data: { expires_at: Date } }]
+    >;
+    expect(sessionCall.data.expires_at).toEqual(new Date(exp * 1000));
+  });
+
+  it('requires otp_code for phone registration and verifies OTP before creating the user in a transaction', async () => {
+    await expect(
+      service.register({
+        first_name: 'Juan',
+        auth_provider: AuthProviderDto.PHONE,
+        phone_e164: '+51922222222',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prisma.users.findUnique.mockResolvedValue(null);
+    prisma.otp_verifications.findFirst.mockResolvedValue({
+      id: 'otp-reg',
+      consumed_at: null,
+      expires_at: new Date(Date.now() + 60_000),
+      code_hash: await bcrypt.hash('654321', 4),
+    });
+    prisma.otp_verifications.updateMany.mockResolvedValue({ count: 1 });
+    prisma.$transaction.mockImplementation(
+      (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+    );
+    prisma.users.create.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) => Promise.resolve(data),
+    );
+    prisma.roles.findUnique.mockResolvedValue({ id: 'role-customer' });
+
+    const res = await service.register({
+      first_name: 'Juan',
+      auth_provider: AuthProviderDto.PHONE,
+      phone_e164: '+51922222222',
+      otp_code: '654321',
+    });
+
+    expect(res.user.phone_e164).toBe('+51922222222');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.users.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          is_phone_verified: true,
+        }),
+      }),
+    );
+    expect(prisma.user_roles.create).toHaveBeenCalledTimes(1);
+    expect(prisma.user_sessions.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks OTP verification after 5 failed attempts for the same target and purpose', async () => {
+    const target = '+51933333333';
+    prisma.otp_verifications.findFirst.mockResolvedValue({
+      id: 'otp-lock',
+      consumed_at: null,
+      expires_at: new Date(Date.now() + 60_000),
+      code_hash: await bcrypt.hash('999999', 4),
+    });
+
+    for (let i = 0; i < 5; i++) {
+      await expect(
+        service.verifyOtp({
+          target,
+          code: '000000',
+          purpose: OtpPurposeDto.LOGIN,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+
+    await expect(
+      service.verifyOtp({
+        target,
+        code: '999999',
+        purpose: OtpPurposeDto.LOGIN,
+      }),
+    ).rejects.toMatchObject({
+      status: HttpStatus.TOO_MANY_REQUESTS,
+    });
+    expect(prisma.otp_verifications.findFirst).toHaveBeenCalledTimes(5);
+  });
+
+  it('rejects non-SMS channels when OTP_PROVIDER is twilio', async () => {
+    const twilioService = new AuthService(
+      prisma as unknown as PrismaService,
+      jwt,
+      new ConfigService({
+        JWT_SECRET: 'unit-test-access-secret',
+        JWT_REFRESH_SECRET: 'unit-test-refresh-secret',
+        OTP_PROVIDER: 'twilio',
+      }),
+      loyaltyService as unknown as LoyaltyService,
+    );
+
+    await expect(
+      twilioService.sendOtp({
+        target: '+51944444444',
+        channel: OtpChannelDto.WHATSAPP,
+        purpose: OtpPurposeDto.LOGIN,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.otp_verifications.create).not.toHaveBeenCalled();
+  });
+});

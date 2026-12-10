@@ -1,3 +1,7 @@
+# FastGo API
+
+Consulta [Arquitectura y mantenimiento](ARCHITECTURE.md) para las convenciones del proyecto, las comprobaciones de calidad y los riesgos pendientes de producción.
+
 <p align="center">
   <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
 </p>

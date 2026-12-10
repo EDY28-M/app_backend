@@ -1,35 +1,20 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import { TransformInterceptor } from './common/interceptors/transform.interceptor';
+import { configureApp } from './configure-app';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  app.setGlobalPrefix('api');
-
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
-  );
-
-  app.useGlobalFilters(new HttpExceptionFilter());
-  app.useGlobalInterceptors(new TransformInterceptor());
-
-  // CORS abierto: las apps Android nativas no usan CORS,
-  // pero lo dejamos habilitado para Swagger y pruebas desde navegador.
-  app.enableCors();
+  configureApp(app);
+  app.enableShutdownHooks();
 
   if (process.env.NODE_ENV !== 'production') {
     const config = new DocumentBuilder()
       .setTitle('Marketplace API')
-      .setDescription('API del marketplace multi-rubro - Cliente: Android (Flutter)')
+      .setDescription(
+        'API del marketplace multi-rubro - Cliente: Android (Flutter)',
+      )
       .setVersion('1.0')
       .addBearerAuth()
       .build();
@@ -43,4 +28,4 @@ async function bootstrap() {
   console.log(`Swagger docs at http://localhost:${port}/api/docs`);
   console.log(`Android emulator: http://10.0.2.2:${port}/api`);
 }
-bootstrap();
+void bootstrap();

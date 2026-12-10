@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -29,18 +30,15 @@ export class CartsController {
   @ApiOperation({ summary: 'Obtener o crear carrito para store/branch' })
   getOrCreate(
     @CurrentUser('id') userId: string,
-    @Query('store_id') storeId: string,
-    @Query('branch_id') branchId: string,
+    @Query('store_id', new ParseUUIDPipe()) storeId: string,
+    @Query('branch_id', new ParseUUIDPipe()) branchId: string,
   ) {
     return this.cartsService.getOrCreateCart(userId, storeId, branchId);
   }
 
   @Post('items')
   @ApiOperation({ summary: 'Agregar item al carrito' })
-  addItem(
-    @CurrentUser('id') userId: string,
-    @Body() dto: AddCartItemDto,
-  ) {
+  addItem(@CurrentUser('id') userId: string, @Body() dto: AddCartItemDto) {
     return this.cartsService.addItem(userId, dto);
   }
 
@@ -48,7 +46,7 @@ export class CartsController {
   @ApiOperation({ summary: 'Actualizar cantidad o notas de item' })
   updateItem(
     @CurrentUser('id') userId: string,
-    @Param('id') itemId: string,
+    @Param('id', new ParseUUIDPipe()) itemId: string,
     @Body() dto: UpdateCartItemDto,
   ) {
     return this.cartsService.updateItem(userId, itemId, dto);
@@ -58,7 +56,7 @@ export class CartsController {
   @ApiOperation({ summary: 'Eliminar item del carrito' })
   removeItem(
     @CurrentUser('id') userId: string,
-    @Param('id') itemId: string,
+    @Param('id', new ParseUUIDPipe()) itemId: string,
   ) {
     return this.cartsService.removeItem(userId, itemId);
   }

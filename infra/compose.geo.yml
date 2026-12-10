@@ -1,0 +1,23 @@
+name: fastgo-geo
+services:
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:latest
+    ports:
+      - "127.0.0.1:8002:8002"
+    environment:
+      tile_urls: https://download.geofabrik.de/south-america/peru-latest.osm.pbf
+    volumes:
+      - valhalla_data:/custom_files
+  photon:
+    profiles: ["photon"]
+    image: rtuszik/photon-docker:latest
+    ports:
+      - "127.0.0.1:2322:2322"
+    environment:
+      REGION: south-america
+      UPDATE_INTERVAL: 720h
+    volumes:
+      - photon_data:/photon/data
+volumes:
+  valhalla_data:
+  photon_data:

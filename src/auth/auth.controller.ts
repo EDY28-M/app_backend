@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import {
@@ -14,11 +15,13 @@ import { CurrentUser } from '../common/decorators';
 
 @ApiTags('Auth')
 @Controller('auth')
+@Throttle({ default: { limit: 30, ttl: 60_000 } })
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
   @Post('register')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Registrar nuevo usuario' })
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
@@ -26,6 +29,7 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Iniciar sesión con password o OTP' })
   login(@Body() dto: LoginDto) {
@@ -34,6 +38,7 @@ export class AuthController {
 
   @Public()
   @Post('otp/send')
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Enviar código OTP' })
   sendOtp(@Body() dto: SendOtpDto) {
@@ -42,6 +47,7 @@ export class AuthController {
 
   @Public()
   @Post('otp/verify')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verificar código OTP' })
   verifyOtp(@Body() dto: VerifyOtpDto) {
@@ -51,7 +57,7 @@ export class AuthController {
   @Public()
   @Post('google')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Login con Google (placeholder)' })
+  @ApiOperation({ summary: 'Login con Google' })
   googleAuth(@Body() dto: GoogleAuthDto) {
     return this.authService.googleAuth(dto);
   }

@@ -31,10 +31,7 @@ export class UsersController {
 
   @Patch('me')
   @ApiOperation({ summary: 'Actualizar perfil del usuario autenticado' })
-  updateMe(
-    @CurrentUser('id') userId: string,
-    @Body() dto: UpdateUserDto,
-  ) {
+  updateMe(@CurrentUser('id') userId: string, @Body() dto: UpdateUserDto) {
     return this.usersService.updateMe(userId, dto);
   }
 

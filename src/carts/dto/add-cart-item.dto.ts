@@ -1,4 +1,11 @@
-import { IsUUID, IsInt, Min, IsOptional, IsString } from 'class-validator';
+import {
+  IsUUID,
+  IsInt,
+  Max,
+  Min,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class AddCartItemDto {
@@ -26,6 +33,7 @@ export class AddCartItemDto {
   @ApiProperty({ default: 1 })
   @IsInt()
   @Min(1)
+  @Max(999)
   qty: number;
 
   @ApiPropertyOptional()
