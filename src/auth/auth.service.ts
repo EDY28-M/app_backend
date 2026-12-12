@@ -9,7 +9,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
-import type { Prisma, users, otp_purpose_type } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { users, otp_purpose_type } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { OAuth2Client, TokenPayload } from 'google-auth-library';
@@ -134,33 +135,16 @@ export class AuthService {
     const tokens = await this.generateTokens(userId, ['customer'], sessionId);
 
     const user = await this.prisma.$transaction(async (tx) => {
-      const createdUser = await tx.users.create({
-        data: {
-          id: userId,
-          first_name: dto.first_name,
-          last_name: dto.last_name,
-          phone_e164: dto.phone_e164,
-          email: dto.email,
-          password_hash: passwordHash,
-          auth_provider: dto.auth_provider,
-          status: 'active',
-          is_phone_verified: dto.auth_provider === AuthProviderDto.PHONE,
-        },
+      const createdUser = await this._createCustomer(tx, {
+        id: userId,
+        first_name: dto.first_name,
+        last_name: dto.last_name,
+        phone_e164: dto.phone_e164,
+        email: dto.email,
+        password_hash: passwordHash,
+        auth_provider: dto.auth_provider,
+        is_phone_verified: dto.auth_provider === AuthProviderDto.PHONE,
       });
-
-      const customerRole = await tx.roles.findUnique({
-        where: { code: 'customer' },
-      });
-
-      if (customerRole) {
-        await tx.user_roles.create({
-          data: {
-            user_id: createdUser.id,
-            role_id: customerRole.id,
-            scope_type: 'platform',
-          },
-        });
-      }
 
       await tx.user_sessions.create({
         data: this.sessionData(sessionId, createdUser.id, tokens.refresh_token),
@@ -197,6 +181,15 @@ export class AuthService {
       });
     }
 
+    let signedUp = false;
+    if (!user && dto.phone_e164 && dto.otp_code && !dto.password) {
+      // Phone OTP is "sign in or sign up": a verified number with no account
+      // becomes a new customer, like a first Google sign-in.
+      await this.verifyOtpInternal(dto.phone_e164, dto.otp_code, 'login');
+      signedUp = true;
+      user = await this._signUpVerifiedPhone(dto.phone_e164);
+    }
+
     if (!user) {
       throw new UnauthorizedException('Credenciales inválidas');
     }
@@ -205,22 +198,24 @@ export class AuthService {
       throw new UnauthorizedException('Cuenta no activa');
     }
 
-    if (dto.password) {
-      if (!user.password_hash) {
-        throw new BadRequestException(
-          'Esta cuenta no usa contraseña. Intenta con OTP o Google.',
+    if (!signedUp) {
+      if (dto.password) {
+        if (!user.password_hash) {
+          throw new BadRequestException(
+            'Esta cuenta no usa contraseña. Intenta con OTP o Google.',
+          );
+        }
+        const valid = await bcrypt.compare(dto.password, user.password_hash);
+        if (!valid) throw new UnauthorizedException('Credenciales inválidas');
+      } else if (dto.otp_code) {
+        await this.verifyOtpInternal(
+          dto.phone_e164 || dto.email!,
+          dto.otp_code,
+          'login',
         );
+      } else {
+        throw new BadRequestException('Debes proporcionar password o otp_code');
       }
-      const valid = await bcrypt.compare(dto.password, user.password_hash);
-      if (!valid) throw new UnauthorizedException('Credenciales inválidas');
-    } else if (dto.otp_code) {
-      await this.verifyOtpInternal(
-        dto.phone_e164 || dto.email!,
-        dto.otp_code,
-        'login',
-      );
-    } else {
-      throw new BadRequestException('Debes proporcionar password o otp_code');
     }
 
     await this.prisma.users.update({
@@ -248,6 +243,7 @@ export class AuthService {
         phone_e164: user.phone_e164,
         ...this.sessionRole(rider),
       },
+      is_new_user: signedUp,
       ...tokens,
     };
   }
@@ -430,32 +426,16 @@ export class AuthService {
         }
 
         if (!existingUser) {
-          existingUser = await tx.users.create({
-            data: {
-              google_sub: googleSub,
-              email,
-              first_name: firstName,
-              last_name: lastName,
-              photo_url: photoUrl,
-              auth_provider: 'google',
-              status: 'active',
-              is_email_verified: !!email && emailVerified,
-            },
+          existingUser = await this._createCustomer(tx, {
+            google_sub: googleSub,
+            email,
+            first_name: firstName,
+            last_name: lastName,
+            photo_url: photoUrl,
+            auth_provider: 'google',
+            is_email_verified: !!email && emailVerified,
           });
           created = true;
-
-          const customerRole = await tx.roles.findUnique({
-            where: { code: 'customer' },
-          });
-          if (customerRole) {
-            await tx.user_roles.create({
-              data: {
-                user_id: existingUser.id,
-                role_id: customerRole.id,
-                scope_type: 'platform',
-              },
-            });
-          }
         }
 
         if (existingUser.status !== 'active') {
@@ -626,6 +606,54 @@ export class AuthService {
       data: { revoked_at: new Date() },
     });
     return { message: 'Sesión cerrada correctamente' };
+  }
+
+  private async _createCustomer(
+    tx: Prisma.TransactionClient,
+    data: Omit<Prisma.usersUncheckedCreateInput, 'status'>,
+  ) {
+    const user = await tx.users.create({ data: { ...data, status: 'active' } });
+    const customerRole = await tx.roles.findUnique({
+      where: { code: 'customer' },
+    });
+    if (customerRole) {
+      await tx.user_roles.create({
+        data: {
+          user_id: user.id,
+          role_id: customerRole.id,
+          scope_type: 'platform',
+        },
+      });
+    }
+    return user;
+  }
+
+  /** Creates the customer for a phone number whose OTP was just verified. */
+  private async _signUpVerifiedPhone(phoneE164: string): Promise<users> {
+    try {
+      const user = await this.prisma.$transaction((tx) =>
+        this._createCustomer(tx, {
+          phone_e164: phoneE164,
+          first_name: 'Usuario',
+          auth_provider: 'phone',
+          is_phone_verified: true,
+        }),
+      );
+      await this._grantWelcomeLoyalty(user.id);
+      return user;
+    } catch (error: unknown) {
+      // A concurrent request created the same number first: sign into it.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const existing = await this.prisma.users.findUnique({
+          where: { phone_e164: phoneE164 },
+        });
+        if (existing) return existing;
+      }
+      throw error;
+    }
   }
 
   private async _grantWelcomeLoyalty(userId: string) {

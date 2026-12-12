@@ -21,11 +21,12 @@ describe('Checkout quote and order history', () => {
     order_status_history: { findMany: jest.fn() },
     delivery_zones: { findMany: jest.fn() },
   };
-  const quoteDeliveryFee = jest.fn();
+  const quoteCheckout = jest.fn();
+  const redeemForOrder = jest.fn();
   const service = new OrdersService(
     prisma as unknown as PrismaService,
     new EventEmitter2(),
-    { quoteDeliveryFee } as unknown as LoyaltyService,
+    { quoteCheckout, redeemForOrder } as unknown as LoyaltyService,
   );
   const dto = { cart_id: 'cart', delivery_address_id: 'address' };
   const item = {
@@ -69,10 +70,12 @@ describe('Checkout quote and order history', () => {
     prisma.carts.findFirst.mockResolvedValue(cart);
     prisma.addresses.findFirst.mockResolvedValue({ id: 'address' });
     prisma.delivery_zones.findMany.mockResolvedValue([]);
-    quoteDeliveryFee.mockResolvedValue({
+    quoteCheckout.mockResolvedValue({
       subtotal: 16,
       delivery_fee_amount: 5,
+      discount_amount: 0,
       total_amount: 21,
+      loyalty: { redeem_points: 0 },
     });
   });
 
@@ -83,7 +86,7 @@ describe('Checkout quote and order history', () => {
       coverage_verified: false,
       stock_reserved: false,
     });
-    expect(quoteDeliveryFee).toHaveBeenCalledWith('customer', 16);
+    expect(quoteCheckout).toHaveBeenCalledWith('customer', 16, 0);
   });
 
   it('checks total quantity for repeated stock rows', async () => {
@@ -94,15 +97,31 @@ describe('Checkout quote and order history', () => {
     await expect(service.quote('customer', dto)).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    expect(quoteDeliveryFee).not.toHaveBeenCalled();
+    expect(quoteCheckout).not.toHaveBeenCalled();
   });
 
   it('rejects a changed checkout total before converting the cart and passes tx to loyalty quoting', async () => {
     await expect(
       service.create('customer', { ...dto, expected_total_amount: 20 }),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(quoteDeliveryFee).toHaveBeenCalledWith('customer', 16, prisma);
+    expect(quoteCheckout).toHaveBeenCalledWith('customer', 16, 0, prisma);
     expect(prisma.carts.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects redeeming more points than the server allows before converting the cart', async () => {
+    quoteCheckout.mockResolvedValue({
+      subtotal: 16,
+      delivery_fee_amount: 5,
+      discount_amount: 3,
+      total_amount: 18,
+      loyalty: { redeem_points: 300 },
+    });
+    await expect(
+      service.create('customer', { ...dto, redeem_points: 500 }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(quoteCheckout).toHaveBeenCalledWith('customer', 16, 500, prisma);
+    expect(prisma.carts.updateMany).not.toHaveBeenCalled();
+    expect(redeemForOrder).not.toHaveBeenCalled();
   });
 
   it('inserts a review and recalculates store rating inside a single transaction', async () => {

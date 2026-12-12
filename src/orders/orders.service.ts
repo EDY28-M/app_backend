@@ -105,11 +105,15 @@ export class OrdersService {
       throw new BadRequestException(
         'El pedido no alcanza el mínimo de la tienda',
       );
-    const fee = await this.loyaltyService.quoteDeliveryFee(userId, subtotal);
+    const pricing = await this.loyaltyService.quoteCheckout(
+      userId,
+      subtotal,
+      dto.redeem_points ?? 0,
+    );
     return {
       cart_id: cart.id,
       delivery_address_id: address.id,
-      ...fee,
+      ...pricing,
       ...coverage,
       stock_reserved: false,
     };
@@ -275,9 +279,21 @@ export class OrdersService {
             .toFixed(2),
         );
 
-        const { delivery_fee_amount: deliveryFee } =
-          await this.loyaltyService.quoteDeliveryFee(userId, subtotal, tx);
-        const total = Number((subtotal + deliveryFee).toFixed(2));
+        const requestedRedeemPoints = dto.redeem_points ?? 0;
+        const pricing = await this.loyaltyService.quoteCheckout(
+          userId,
+          subtotal,
+          requestedRedeemPoints,
+          tx,
+        );
+        if (pricing.loyalty.redeem_points !== requestedRedeemPoints) {
+          throw new ConflictException(
+            'Tus puntos disponibles cambiaron. Revisa la nueva cotización.',
+          );
+        }
+        const deliveryFee = pricing.delivery_fee_amount;
+        const discount = pricing.discount_amount;
+        const total = pricing.total_amount;
         if (
           dto.expected_total_amount !== undefined &&
           dto.expected_total_amount !== total
@@ -376,7 +392,7 @@ export class OrdersService {
             accepted_at: new Date(),
             subtotal_amount: subtotal,
             modifier_total_amount: 0,
-            discount_amount: 0,
+            discount_amount: discount,
             delivery_fee_amount: deliveryFee,
             service_fee_amount: 0,
             tip_amount: 0,
@@ -386,6 +402,13 @@ export class OrdersService {
             customer_phone_snapshot: customerPhone,
           },
         });
+
+        await this.loyaltyService.redeemForOrder(
+          tx,
+          userId,
+          createdOrder.id,
+          requestedRedeemPoints,
+        );
 
         const cash = await tx.payment_methods.findFirst({
           where: { code: 'cash', is_active: true },

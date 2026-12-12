@@ -331,6 +331,76 @@ describe('AuthService regression checks', () => {
     expect(prisma.user_sessions.create).toHaveBeenCalledTimes(1);
   });
 
+  it('signs up a new phone number on its first verified OTP login and grants the welcome points', async () => {
+    prisma.users.findUnique.mockResolvedValue(null);
+    prisma.otp_verifications.findFirst.mockResolvedValue({
+      id: 'otp-login',
+      consumed_at: null,
+      expires_at: new Date(Date.now() + 60_000),
+      code_hash: await bcrypt.hash('112233', 4),
+    });
+    prisma.otp_verifications.updateMany.mockResolvedValue({ count: 1 });
+    prisma.$transaction.mockImplementation(
+      (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+    );
+    prisma.users.create.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ id: 'new-user', ...data }),
+    );
+    prisma.roles.findUnique.mockResolvedValue({ id: 'role-customer' });
+    prisma.user_roles.findMany.mockResolvedValue([]);
+
+    const res = await service.login({
+      phone_e164: '+51933333333',
+      otp_code: '112233',
+    });
+
+    expect(res.user).toMatchObject({
+      id: 'new-user',
+      phone_e164: '+51933333333',
+    });
+    expect(res.is_new_user).toBe(true);
+    const [[created]] = prisma.users.create.mock.calls as [
+      [{ data: Record<string, unknown> }],
+    ];
+    expect(created.data).toMatchObject({
+      phone_e164: '+51933333333',
+      auth_provider: 'phone',
+      is_phone_verified: true,
+      status: 'active',
+    });
+    expect(prisma.user_roles.create).toHaveBeenCalledTimes(1);
+    expect(loyaltyService.createWelcomeAccount).toHaveBeenCalledWith(
+      'new-user',
+    );
+    // The OTP is consumed once, during sign-up.
+    expect(prisma.otp_verifications.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not create an account for an unknown phone with a wrong OTP', async () => {
+    prisma.users.findUnique.mockResolvedValue(null);
+    prisma.otp_verifications.findFirst.mockResolvedValue({
+      id: 'otp-login',
+      consumed_at: null,
+      expires_at: new Date(Date.now() + 60_000),
+      code_hash: await bcrypt.hash('112233', 4),
+    });
+
+    await expect(
+      service.login({ phone_e164: '+51944444444', otp_code: '000000' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.users.create).not.toHaveBeenCalled();
+    expect(loyaltyService.createWelcomeAccount).not.toHaveBeenCalled();
+  });
+
+  it('keeps rejecting unknown emails instead of creating accounts', async () => {
+    prisma.users.findUnique.mockResolvedValue(null);
+    await expect(
+      service.login({ email: 'nadie@example.com', password: 'secret' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.users.create).not.toHaveBeenCalled();
+  });
+
   it('locks OTP verification after 5 failed attempts for the same target and purpose', async () => {
     const target = '+51933333333';
     prisma.otp_verifications.findFirst.mockResolvedValue({

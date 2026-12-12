@@ -1,7 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
-import { effectivePrice } from '../common/pricing/effective-price';
 
 type LoyaltyLevel = 'bronce' | 'oro' | 'platino';
 type DbClient = Prisma.TransactionClient | PrismaService;
@@ -22,7 +21,6 @@ interface LoyaltyAccountRow {
 export class LoyaltyService {
   readonly signupBonusPoints = 200;
   readonly pointsPerSolRedeem = 100;
-  readonly pointsPerSolEarn = 5;
   readonly newUserFreeShippingDays = 15;
   readonly welcomePopupDays = 5;
   readonly goldMinLifetimePoints = 1000;
@@ -236,78 +234,93 @@ export class LoyaltyService {
     };
   }
 
-  async getRedeemableProducts(userId: string) {
-    const overview = await this.getLoyaltyOverview(userId);
-    const pointsBalance = overview.points_balance;
-
-    const products = await this.prisma.catalog_items.findMany({
-      where: { is_active: true, stores: { status: 'active' } },
-      take: 40,
-      orderBy: { created_at: 'desc' },
-      include: {
-        stores: { select: { id: true, name: true } },
-      },
-    });
-
-    const items = products.map((p) => {
-      const effective = effectivePrice({
-        basePrice: p.base_price_amount,
-        isOnOffer: p.is_on_offer,
-        offerPrice: p.offer_price_amount,
-      });
-      const pointsRequired = Math.ceil(effective * this.pointsPerSolRedeem);
-
-      return {
-        id: p.id,
-        name: p.name,
-        image_url: p.image_url,
-        store_id: p.stores.id,
-        store_name: p.stores.name,
-        effective_price_soles: Number(effective.toFixed(2)),
-        points_required: pointsRequired,
-        can_redeem: pointsBalance >= pointsRequired,
-      };
-    });
-
+  /**
+   * Points a customer may spend on an order: never more than their balance,
+   * and never more than the products subtotal (delivery is not payable with
+   * points). Money amounts carry two decimals, so the subtotal maps to an
+   * exact number of points.
+   */
+  planRedemption(balance: number, subtotal: number, requested: number) {
+    const maxBySubtotal = Math.round(
+      Math.max(0, subtotal) * this.pointsPerSolRedeem,
+    );
+    const maxRedeemPoints = Math.max(0, Math.min(balance, maxBySubtotal));
+    const redeemPoints = Math.min(
+      Math.max(0, Math.floor(requested || 0)),
+      maxRedeemPoints,
+    );
     return {
-      points_balance: pointsBalance,
-      conversion: {
-        points_per_1_sol: this.pointsPerSolRedeem,
-        points_per_10_soles: 1000,
-      },
-      items,
+      max_redeem_points: maxRedeemPoints,
+      redeem_points: redeemPoints,
+      discount_amount: redeemPoints / this.pointsPerSolRedeem,
     };
   }
 
-  async previewOrderLoyalty(
+  /**
+   * Server-side checkout pricing: delivery fee by level, optional points
+   * discount on the subtotal, and the points the order will earn once paid.
+   */
+  async quoteCheckout(
     userId: string,
     subtotal: number,
-    requestedPoints: number,
+    requestedRedeemPoints: number,
+    client: DbClient = this.prisma,
   ) {
-    const overview = await this.getLoyaltyOverview(userId);
-    const availablePoints = overview.points_balance;
-
-    const pointsRequested = Math.max(0, Math.floor(requestedPoints || 0));
-    const maxBySubtotal = Math.floor(
-      Math.max(0, subtotal) * this.pointsPerSolRedeem,
+    const fee = await this.quoteDeliveryFee(userId, subtotal, client);
+    const account = await this.ensureAccount(userId, client);
+    const plan = this.planRedemption(
+      account.points_balance,
+      fee.subtotal,
+      requestedRedeemPoints,
     );
-    const redeemPoints = Math.min(
-      pointsRequested,
-      availablePoints,
-      maxBySubtotal,
+    const total = Number(
+      (fee.subtotal - plan.discount_amount + fee.delivery_fee_amount).toFixed(
+        2,
+      ),
     );
-    const redeemSoles = redeemPoints / this.pointsPerSolRedeem;
-
-    // Reglas de negocio personalizadas para ganar puntos:
-    const netTotal = Math.max(0, subtotal - redeemSoles);
-    const earnPoints = this.earnedPoints(netTotal);
-
     return {
-      redeem_points: redeemPoints,
-      redeem_soles: Number(redeemSoles.toFixed(2)),
-      earn_points: earnPoints,
-      loyalty: overview,
+      ...fee,
+      discount_amount: plan.discount_amount,
+      total_amount: total,
+      loyalty: {
+        points_balance: account.points_balance,
+        max_redeem_points: plan.max_redeem_points,
+        redeem_points: plan.redeem_points,
+        earn_points: this.earnedPoints(fee.subtotal - plan.discount_amount),
+      },
     };
+  }
+
+  /** Debits redeemed points for a new order inside the checkout transaction. */
+  async redeemForOrder(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    orderId: string,
+    points: number,
+  ) {
+    if (points <= 0) return;
+    const debited = await tx.customer_loyalty_accounts.updateMany({
+      where: { user_id: userId, points_balance: { gte: points } },
+      data: {
+        points_balance: { decrement: points },
+        updated_at: new Date(),
+      },
+    });
+    if (debited.count !== 1) {
+      throw new ConflictException(
+        'Tus puntos disponibles cambiaron. Revisa la nueva cotización.',
+      );
+    }
+    await tx.loyalty_point_transactions.create({
+      data: {
+        user_id: userId,
+        order_id: orderId,
+        type: 'redeem',
+        points: -points,
+        amount_soles: new Prisma.Decimal(points).div(this.pointsPerSolRedeem),
+        description: 'Canje de puntos en pedido',
+      },
+    });
   }
 
   private earnedPoints(netSubtotal: number): number {
