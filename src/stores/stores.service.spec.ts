@@ -176,3 +176,58 @@ describe('StoresService.findPopularProducts', () => {
     });
   });
 });
+
+describe('StoresService offers pricing', () => {
+  const offerRow = {
+    id: 'item-1',
+    name: 'Cappuccino',
+    image_url: null,
+    description: null,
+    base_price_amount: 85.9,
+    offer_price_amount: 9.96,
+    is_on_offer: true,
+    store_id: 'store-1',
+    stores: { name: 'Cafe', business_categories: { name: 'Cafetería' } },
+    branch_catalog_items: [{ id: 'bci-1', branch_id: 'branch-1', price_amount: 12 }],
+  };
+
+  it('prices offers from the available branch like the catalog does', async () => {
+    const findMany = jest.fn().mockResolvedValue([offerRow]);
+    const service = new StoresService({
+      catalog_items: { findMany },
+    } as unknown as PrismaService);
+
+    const [offer] = await service.getOffers(5);
+
+    expect(offer).toMatchObject({ base_price_amount: 12, offer_price_amount: 9.96 });
+    const query = findMany.mock.calls[0][0];
+    expect(query.include.branch_catalog_items.orderBy).toEqual([
+      { price_amount: 'asc' },
+      { id: 'asc' },
+    ]);
+    expect(query.include.branch_catalog_items.where).toHaveProperty('AND');
+  });
+
+  it('falls back to the base price when no branch row is returned', async () => {
+    const findMany = jest
+      .fn()
+      .mockResolvedValue([{ ...offerRow, branch_catalog_items: [] }]);
+    const service = new StoresService({
+      catalog_items: { findMany },
+    } as unknown as PrismaService);
+
+    const [offer] = await service.getOffers(5);
+
+    expect(offer.base_price_amount).toBe(85.9);
+  });
+
+  it('returns the per-store summary rows from the database', async () => {
+    const rows = [
+      { store_id: 's1', store_name: 'A', offer_count: 52, max_discount: 40 },
+    ];
+    const $queryRaw = jest.fn().mockResolvedValue(rows);
+    const service = new StoresService({ $queryRaw } as unknown as PrismaService);
+
+    await expect(service.getOffersSummary()).resolves.toEqual(rows);
+  });
+});

@@ -7,6 +7,7 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -14,13 +15,15 @@ export enum AuthProviderDto {
   PHONE = 'phone',
   EMAIL = 'email',
   GOOGLE = 'google',
+  APPLE = 'apple',
 }
 
 export class RegisterDto {
-  @ApiProperty({ example: 'Juan' })
+  @ApiPropertyOptional({ example: 'Juan' })
+  @ValidateIf((dto: RegisterDto) => dto.auth_provider !== AuthProviderDto.APPLE)
   @IsString()
   @IsNotEmpty()
-  first_name: string;
+  first_name?: string;
 
   @ApiPropertyOptional({ example: 'Pérez' })
   @IsString()
@@ -43,7 +46,11 @@ export class RegisterDto {
   @IsEmail()
   email?: string;
 
-  @ApiPropertyOptional({ example: 'MiPassword123', minLength: 6, maxLength: 72 })
+  @ApiPropertyOptional({
+    example: 'MiPassword123',
+    minLength: 6,
+    maxLength: 72,
+  })
   @IsOptional()
   @IsString()
   @MinLength(6)
@@ -61,4 +68,9 @@ export class RegisterDto {
   @IsOptional()
   @IsString()
   google_token?: string;
+
+  @ApiPropertyOptional({ description: 'Apple identity token' })
+  @IsOptional()
+  @IsString()
+  apple_token?: string;
 }

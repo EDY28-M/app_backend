@@ -571,19 +571,12 @@ export class StoresService {
             some: { status: 'active', accepts_orders: true },
           },
         },
-        branch_catalog_items: {
-          some: {
-            is_available: true,
-            store_branches: { status: 'active', accepts_orders: true },
-          },
-        },
+        branch_catalog_items: { some: this.availableBranch },
       },
       include: {
         branch_catalog_items: {
-          where: {
-            is_available: true,
-            store_branches: { status: 'active', accepts_orders: true },
-          },
+          where: this.availableBranch,
+          orderBy: [{ price_amount: 'asc' }, { id: 'asc' }],
           take: 1,
         },
         stores: {
@@ -599,7 +592,9 @@ export class StoresService {
       name: i.name,
       image_url: i.image_url,
       description: i.description,
-      base_price_amount: Number(i.base_price_amount),
+      base_price_amount: Number(
+        i.branch_catalog_items[0]?.price_amount ?? i.base_price_amount,
+      ),
       offer_price_amount: i.offer_price_amount
         ? Number(i.offer_price_amount)
         : null,
@@ -622,19 +617,12 @@ export class StoresService {
             some: { status: 'active', accepts_orders: true },
           },
         },
-        branch_catalog_items: {
-          some: {
-            is_available: true,
-            store_branches: { status: 'active', accepts_orders: true },
-          },
-        },
+        branch_catalog_items: { some: this.availableBranch },
       },
       include: {
         branch_catalog_items: {
-          where: {
-            is_available: true,
-            store_branches: { status: 'active', accepts_orders: true },
-          },
+          where: this.availableBranch,
+          orderBy: [{ price_amount: 'asc' }, { id: 'asc' }],
           take: 1,
         },
         stores: {
@@ -652,7 +640,9 @@ export class StoresService {
       name: i.name,
       image_url: i.image_url,
       description: i.description,
-      base_price_amount: Number(i.base_price_amount),
+      base_price_amount: Number(
+        i.branch_catalog_items[0]?.price_amount ?? i.base_price_amount,
+      ),
       offer_price_amount: i.offer_price_amount
         ? Number(i.offer_price_amount)
         : null,
@@ -663,6 +653,46 @@ export class StoresService {
       branch_id: i.branch_catalog_items[0]?.branch_id ?? null,
       branch_catalog_item_id: i.branch_catalog_items[0]?.id ?? null,
     }));
+  }
+
+  /**
+   * Real offer totals per store, priced against the cheapest available branch
+   * price like the catalog. Offers that do not lower that price are skipped.
+   */
+  async getOffersSummary() {
+    const rows = await this.prisma.$queryRaw<
+      {
+        store_id: string;
+        store_name: string;
+        offer_count: number;
+        max_discount: number;
+      }[]
+    >`
+      WITH priced AS (
+        SELECT ci.store_id, s.name AS store_name, ci.offer_price_amount AS offer,
+          (SELECT bci.price_amount
+             FROM branch_catalog_items bci
+             JOIN store_branches b ON b.id = bci.branch_id
+             LEFT JOIN catalog_item_variants v ON v.id = bci.variant_id
+            WHERE bci.catalog_item_id = ci.id
+              AND bci.is_available
+              AND b.status = 'active' AND b.accepts_orders
+              AND (bci.availability_mode <> 'stock' OR bci.stock_qty > 0)
+              AND (bci.variant_id IS NULL OR v.is_active)
+            ORDER BY bci.price_amount, bci.id
+            LIMIT 1) AS base
+          FROM catalog_items ci
+          JOIN stores s ON s.id = ci.store_id
+         WHERE ci.is_active AND ci.is_on_offer AND s.status = 'active'
+      )
+      SELECT store_id, store_name,
+             count(*)::int AS offer_count,
+             max(round((base - offer) / base * 100))::int AS max_discount
+        FROM priced
+       WHERE base > 0 AND offer > 0 AND offer < base
+       GROUP BY store_id, store_name
+       ORDER BY max_discount DESC, offer_count DESC, store_id`;
+    return rows;
   }
 
   async getCatalogItems(

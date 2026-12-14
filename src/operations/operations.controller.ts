@@ -82,7 +82,7 @@ export class RiderController {
   constructor(private readonly operations: OperationsService) {}
 
   @Patch('location')
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Throttle({ default: { limit: 45, ttl: 60_000 } })
   location(@CurrentUser('id') userId: string, @Body() dto: RiderLocationDto) {
     return this.operations.recordLocation(userId, dto);
   }

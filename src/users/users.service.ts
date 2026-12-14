@@ -4,12 +4,16 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { UpdateUserDto, AssignRoleDto } from './dto';
 import { PaginationDto } from '../common/dto';
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private jwtStrategy: JwtStrategy,
+  ) {}
 
   async getMe(userId: string) {
     const user = await this.prisma.users.findUnique({
@@ -94,6 +98,112 @@ export class UsersService {
     });
 
     return updated;
+  }
+
+  /**
+   * Permanently deletes/anonymizes the authenticated user's account and
+   * revokes all active sessions and push tokens while preserving order history FK integrity.
+   */
+  async deleteMe(userId: string) {
+    const user = await this.prisma.users.findUnique({
+      where: { id: userId },
+      select: { id: true, status: true, deleted_at: true },
+    });
+    if (!user || user.status === 'deleted' || user.deleted_at) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    const now = new Date();
+    const activeDeliveries = await this.prisma.deliveries.count({
+      where: {
+        rider_profiles: { user_id: userId },
+        status: {
+          in: [
+            'pending_assignment',
+            'assigned',
+            'arrived_pickup',
+            'picked_up',
+            'on_the_way',
+          ],
+        },
+      },
+    });
+    if (activeDeliveries > 0) {
+      throw new ConflictException(
+        'Completa o reasigna tus entregas en curso antes de eliminar tu cuenta',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user_sessions.updateMany({
+        where: { user_id: userId, revoked_at: null },
+        data: { revoked_at: now },
+      });
+
+      await tx.$executeRaw`
+        UPDATE user_device_tokens
+        SET is_active = false, updated_at = NOW()
+        WHERE user_id = ${userId}::uuid AND is_active = true
+      `;
+
+      await tx.rider_profiles.updateMany({
+        where: { user_id: userId },
+        data: {
+          is_online: false,
+          is_available: false,
+          status: 'suspended',
+          vehicle_plate: null,
+        },
+      });
+
+      await tx.carts.deleteMany({ where: { customer_user_id: userId } });
+      await tx.customer_favorites.deleteMany({ where: { user_id: userId } });
+      await tx.customer_loyalty_accounts.deleteMany({
+        where: { user_id: userId },
+      });
+      await tx.user_roles.deleteMany({ where: { user_id: userId } });
+      await tx.customer_profiles.deleteMany({ where: { user_id: userId } });
+
+      // Remove unused addresses; anonymize addresses tied to historical orders or store branches.
+      await tx.addresses.deleteMany({
+        where: {
+          user_id: userId,
+          orders: { none: {} },
+          store_branches: { none: {} },
+        },
+      });
+      await tx.addresses.updateMany({
+        where: { user_id: userId },
+        data: {
+          user_id: null,
+          label: null,
+          contact_name: null,
+          contact_phone: null,
+          is_default: false,
+        },
+      });
+
+      await tx.users.update({
+        where: { id: userId },
+        data: {
+          first_name: 'Cuenta eliminada',
+          last_name: null,
+          email: null,
+          phone_e164: null,
+          password_hash: null,
+          google_sub: null,
+          apple_sub: null,
+          photo_url: null,
+          is_phone_verified: false,
+          is_email_verified: false,
+          status: 'deleted',
+          deleted_at: now,
+        },
+      });
+    });
+
+    this.jwtStrategy.clearCache(userId);
+    return { message: 'Cuenta eliminada correctamente' };
   }
 
   async findOne(userId: string) {

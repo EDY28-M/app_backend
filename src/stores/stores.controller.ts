@@ -81,6 +81,13 @@ export class StoresController {
   }
 
   @Public()
+  @Get('offers/summary')
+  @ApiOperation({ summary: 'Totales reales de ofertas por tienda' })
+  getOffersSummary() {
+    return this.storesService.getOffersSummary();
+  }
+
+  @Public()
   @Get('catalog')
   @ApiOperation({ summary: 'Obtener catálogo de sucursal' })
   getCatalog(

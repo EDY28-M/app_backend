@@ -1,12 +1,11 @@
 import {
   BadRequestException,
-  HttpException,
   HttpStatus,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { createHash } from 'crypto';
+import { createHash, generateKeyPairSync, sign as cryptoSign } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { AuthService } from './auth.service';
 import { AuthProviderDto, OtpChannelDto, OtpPurposeDto } from './dto';
@@ -452,5 +451,92 @@ describe('AuthService regression checks', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.otp_verifications.create).not.toHaveBeenCalled();
+  });
+
+  it('verifies Apple identity tokens and creates a customer session', async () => {
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+    });
+    const jwk = {
+      ...publicKey.export({ format: 'jwk' }),
+      kid: 'apple-test-kid',
+      alg: 'RS256',
+    };
+    const header = Buffer.from(
+      JSON.stringify({ alg: 'RS256', kid: 'apple-test-kid' }),
+    ).toString('base64url');
+    const payload = Buffer.from(
+      JSON.stringify({
+        iss: 'https://appleid.apple.com',
+        aud: 'com.juniormatias.fastgo',
+        exp: Math.floor(Date.now() / 1000) + 300,
+        sub: '001234.apple-user.5678',
+        email: 'apple-user@privaterelay.appleid.com',
+        email_verified: 'true',
+      }),
+    ).toString('base64url');
+    const sig = cryptoSign(
+      'RSA-SHA256',
+      Buffer.from(`${header}.${payload}`),
+      privateKey,
+    ).toString('base64url');
+
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ keys: [jwk] }),
+    } as Response);
+
+    const tx = {
+      users: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: 'apple-u1',
+          first_name: 'Junior',
+          last_name: 'Matias',
+          email: 'apple-user@privaterelay.appleid.com',
+          phone_e164: null,
+          photo_url: null,
+          status: 'active',
+          last_login_at: null,
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      roles: { findUnique: jest.fn().mockResolvedValue({ id: 'role-cust' }) },
+      user_roles: {
+        create: jest.fn().mockResolvedValue({}),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ roles: { code: 'customer' } }]),
+      },
+      rider_profiles: { findUnique: jest.fn().mockResolvedValue(null) },
+      user_sessions: { create: jest.fn().mockResolvedValue({}) },
+    };
+    prisma.$transaction.mockImplementation(
+      (cb: (client: typeof tx) => unknown) => cb(tx),
+    );
+
+    try {
+      const result = await service.appleAuth({
+        identity_token: `${header}.${payload}.${sig}`,
+        first_name: 'Junior',
+        last_name: 'Matias',
+      });
+      expect(result.user.id).toBe('apple-u1');
+      expect(result.access_token).toEqual(expect.any(String));
+      expect(tx.users.create).toHaveBeenCalledWith({
+        data: {
+          apple_sub: '001234.apple-user.5678',
+          email: 'apple-user@privaterelay.appleid.com',
+          first_name: 'Junior',
+          last_name: 'Matias',
+          photo_url: null,
+          auth_provider: 'apple',
+          is_email_verified: true,
+          status: 'active',
+        },
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

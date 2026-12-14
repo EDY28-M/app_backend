@@ -86,7 +86,7 @@ export class OperationsService {
         recorded_at: true,
       },
     });
-    if (previous && nowMs - previous.recorded_at.getTime() < 3000) {
+    if (previous && nowMs - previous.recorded_at.getTime() < 1500) {
       throw new HttpException(
         'Espera antes de enviar otra ubicación',
         HttpStatus.TOO_MANY_REQUESTS,

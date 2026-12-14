@@ -9,6 +9,7 @@ import {
   VerifyOtpDto,
   RefreshTokenDto,
   GoogleAuthDto,
+  AppleAuthDto,
 } from './dto';
 import { Public } from '../common/decorators';
 import { CurrentUser } from '../common/decorators';
@@ -60,6 +61,14 @@ export class AuthController {
   @ApiOperation({ summary: 'Login con Google' })
   googleAuth(@Body() dto: GoogleAuthDto) {
     return this.authService.googleAuth(dto);
+  }
+
+  @Public()
+  @Post('apple')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Login con Apple' })
+  appleAuth(@Body() dto: AppleAuthDto) {
+    return this.authService.appleAuth(dto);
   }
 
   @Public()

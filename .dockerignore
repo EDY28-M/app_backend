@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.env
+.env.*
+serviceAccountKey.json
+*.sql
+*.log
+reports
+test
+infra
+Dockerfile
+.dockerignore

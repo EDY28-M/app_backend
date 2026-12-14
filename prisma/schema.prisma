@@ -716,6 +716,7 @@ model users {
   password_hash                         String?                @db.VarChar(255)
   auth_provider                         auth_provider_type
   google_sub                            String?                @unique @db.VarChar(255)
+  apple_sub                             String?                @unique @db.VarChar(255)
   first_name                            String                 @db.VarChar(100)
   last_name                             String?                @db.VarChar(100)
   photo_url                             String?
@@ -777,6 +778,7 @@ enum auth_provider_type {
   phone
   google
   email
+  apple
 }
 
 enum availability_mode_type {

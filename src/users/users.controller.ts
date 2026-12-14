@@ -35,6 +35,12 @@ export class UsersController {
     return this.usersService.updateMe(userId, dto);
   }
 
+  @Delete('me')
+  @ApiOperation({ summary: 'Eliminar cuenta del usuario autenticado' })
+  deleteMe(@CurrentUser('id') userId: string) {
+    return this.usersService.deleteMe(userId);
+  }
+
   @Get()
   @UseGuards(RolesGuard)
   @Roles('admin')

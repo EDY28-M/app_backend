@@ -94,7 +94,7 @@ describe('Operations permissions', () => {
     expect(result.speed_kph).toBeLessThan(45);
   });
 
-  it('rate-limits GPS writes within 3 seconds', async () => {
+  it('rate-limits GPS writes within 1.5 seconds', async () => {
     prisma.rider_profiles.findFirst.mockResolvedValue({ id: 'own-rider' });
     prisma.orders.findMany.mockResolvedValue([
       { id: 'active-order', customer_user_id: 'cust-1' },

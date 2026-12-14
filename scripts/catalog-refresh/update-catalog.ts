@@ -603,8 +603,10 @@ async function main(): Promise<void> {
 
       for (const branchRow of item.branch_catalog_items) {
         const currentPrice = numberValue(branchRow.price_amount);
-        const safePrice = currentPrice > 0 ? currentPrice : basePrice;
-        const needsBranchFix = currentPrice <= 0 || !branchRow.is_available;
+        // A refreshed base price must reach the branch, or the stale branch price fakes huge discounts.
+        const baseChanged = numberValue(item.base_price_amount) !== basePrice;
+        const safePrice = currentPrice > 0 && !baseChanged ? currentPrice : basePrice;
+        const needsBranchFix = currentPrice !== safePrice || !branchRow.is_available;
 
         if (needsBranchFix) {
           branchUpdates.push({

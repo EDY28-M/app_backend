@@ -25,6 +25,7 @@ import {
   SendOtpDto,
   VerifyOtpDto,
   GoogleAuthDto,
+  AppleAuthDto,
 } from './dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 
@@ -37,12 +38,34 @@ const RIDER_SCOPE = 'rider';
 
 type RiderSessionProfile = { id: string; vehicle_type: string };
 
+interface AppleJwk extends crypto.JsonWebKey {
+  kid: string;
+  kty: string;
+  alg?: string;
+}
+
+interface AppleTokenPayload {
+  iss?: string;
+  aud?: string | string[];
+  exp?: number;
+  sub?: string;
+  email?: string;
+  email_verified?: boolean | string;
+}
+
+const APPLE_KEYS_URL = 'https://appleid.apple.com/auth/keys';
+const APPLE_ISSUER = 'https://appleid.apple.com';
+const APPLE_DEFAULT_CLIENT_ID = 'com.juniormatias.fastgo';
+const APPLE_KEYS_CACHE_TTL_MS = 60 * 60 * 1000;
+const APPLE_KEYS_TIMEOUT_MS = 5_000;
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly googleClient: OAuth2Client;
   private readonly twilioClient: Twilio | null;
   private readonly twilioPhone: string | null;
+  private appleKeysCache: { keys: AppleJwk[]; expiresAt: number } | null = null;
   // shortcut: in-memory OTP attempt lockout; move to Redis for shared lockout across instances
   private readonly otpFailedAttempts = new Map<
     string,
@@ -79,6 +102,17 @@ export class AuthService {
         throw new BadRequestException('Se requiere un token de Google');
       }
       return this.googleAuth({ id_token: dto.google_token });
+    }
+
+    if (dto.auth_provider === AuthProviderDto.APPLE) {
+      if (!dto.apple_token) {
+        throw new BadRequestException('Se requiere un token de Apple');
+      }
+      return this.appleAuth({
+        identity_token: dto.apple_token,
+        first_name: dto.first_name,
+        last_name: dto.last_name,
+      });
     }
 
     if (
@@ -137,7 +171,7 @@ export class AuthService {
     const user = await this.prisma.$transaction(async (tx) => {
       const createdUser = await this._createCustomer(tx, {
         id: userId,
-        first_name: dto.first_name,
+        first_name: dto.first_name?.trim() || 'Usuario',
         last_name: dto.last_name,
         phone_e164: dto.phone_e164,
         email: dto.email,
@@ -383,17 +417,67 @@ export class AuthService {
       );
     }
 
-    const googleSub = payload.sub;
-    const email = payload.email || null;
-    const emailVerified = payload.email_verified === true;
-    const firstName = payload.given_name || payload.name || 'Usuario';
-    const lastName = payload.family_name || null;
-    const photoUrl = payload.picture || null;
+    return this._socialAuth({
+      provider: 'google',
+      subjectField: 'google_sub',
+      subject: payload.sub,
+      email: payload.email || null,
+      emailVerified: payload.email_verified === true,
+      firstName: payload.given_name || payload.name || 'Usuario',
+      lastName: payload.family_name || null,
+      photoUrl: payload.picture || null,
+    });
+  }
+
+  /**
+   * Sign in with Apple (iOS/macOS). Verifies the identity token JWT
+   * cryptographically against Apple's published JWKS.
+   */
+  async appleAuth(dto: AppleAuthDto) {
+    const payload = await this.verifyAppleIdentityToken(dto.identity_token);
+    const emailVerified =
+      payload.email_verified === true || payload.email_verified === 'true';
+
+    return this._socialAuth({
+      provider: 'apple',
+      subjectField: 'apple_sub',
+      subject: payload.sub!,
+      email: payload.email || null,
+      emailVerified,
+      firstName: dto.first_name?.trim() || 'Usuario',
+      lastName: dto.last_name?.trim() || null,
+      photoUrl: null,
+    });
+  }
+
+  private async _socialAuth(params: {
+    provider: 'google' | 'apple';
+    subjectField: 'google_sub' | 'apple_sub';
+    subject: string;
+    email: string | null;
+    emailVerified: boolean;
+    firstName: string;
+    lastName: string | null;
+    photoUrl: string | null;
+  }) {
+    const {
+      provider,
+      subjectField,
+      subject,
+      email,
+      emailVerified,
+      firstName,
+      lastName,
+      photoUrl,
+    } = params;
 
     const { user, isNewUser, createdNewUser, tokens, rider } =
       await this.prisma.$transaction(async (tx) => {
         let existingUser = await tx.users.findUnique({
-          where: { google_sub: googleSub },
+          where:
+            subjectField === 'google_sub'
+              ? { google_sub: subject }
+              : { apple_sub: subject },
         });
         let created = false;
 
@@ -402,9 +486,10 @@ export class AuthService {
             where: { email },
           });
           if (existingUser) {
+            const linkedSub = existingUser[subjectField];
             if (
               existingUser.status !== 'active' ||
-              (existingUser.google_sub && existingUser.google_sub !== googleSub)
+              (linkedSub && linkedSub !== subject)
             ) {
               throw new UnauthorizedException(
                 'Cuenta no disponible para vinculación',
@@ -414,10 +499,16 @@ export class AuthService {
               where: {
                 id: existingUser.id,
                 status: 'active',
-                AND: [{ google_sub: existingUser.google_sub }],
+                AND: [
+                  subjectField === 'google_sub'
+                    ? { google_sub: existingUser.google_sub }
+                    : { apple_sub: existingUser.apple_sub },
+                ],
               },
               data: {
-                google_sub: googleSub,
+                ...(subjectField === 'google_sub'
+                  ? { google_sub: subject }
+                  : { apple_sub: subject }),
                 photo_url: existingUser.photo_url || photoUrl,
                 is_email_verified: true,
               },
@@ -427,12 +518,14 @@ export class AuthService {
 
         if (!existingUser) {
           existingUser = await this._createCustomer(tx, {
-            google_sub: googleSub,
+            ...(subjectField === 'google_sub'
+              ? { google_sub: subject }
+              : { apple_sub: subject }),
             email,
             first_name: firstName,
             last_name: lastName,
             photo_url: photoUrl,
-            auth_provider: 'google',
+            auth_provider: provider,
             is_email_verified: !!email && emailVerified,
           });
           created = true;
@@ -500,6 +593,112 @@ export class AuthService {
       is_new_user: isNewUser,
       ...tokens,
     };
+  }
+
+  private async verifyAppleIdentityToken(
+    identityToken: string,
+  ): Promise<AppleTokenPayload> {
+    const parts = identityToken.split('.');
+    if (parts.length !== 3) {
+      throw new UnauthorizedException('Token de Apple inválido');
+    }
+
+    let header: { kid?: string; alg?: string };
+    let payload: AppleTokenPayload;
+    try {
+      header = JSON.parse(
+        Buffer.from(parts[0], 'base64url').toString('utf8'),
+      ) as { kid?: string; alg?: string };
+      payload = JSON.parse(
+        Buffer.from(parts[1], 'base64url').toString('utf8'),
+      ) as AppleTokenPayload;
+    } catch {
+      throw new UnauthorizedException('Token de Apple inválido');
+    }
+
+    if (header.alg !== 'RS256' || !header.kid) {
+      throw new UnauthorizedException('Token de Apple inválido');
+    }
+
+    const key = await this.getAppleSigningKey(header.kid);
+    const publicKey = crypto.createPublicKey({ key, format: 'jwk' });
+    const signedInput = Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8');
+    const signature = Buffer.from(parts[2], 'base64url');
+    const verified = crypto.verify(
+      'RSA-SHA256',
+      signedInput,
+      publicKey,
+      signature,
+    );
+    if (!verified) {
+      throw new UnauthorizedException('Firma de token de Apple inválida');
+    }
+
+    const allowedAudiences = (
+      this.configService.get<string>('APPLE_CLIENT_IDS') ||
+      APPLE_DEFAULT_CLIENT_ID
+    )
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const audList = Array.isArray(payload.aud)
+      ? payload.aud
+      : payload.aud
+        ? [payload.aud]
+        : [];
+    const audienceValid = audList.some((aud) => allowedAudiences.includes(aud));
+
+    if (
+      payload.iss !== APPLE_ISSUER ||
+      !audienceValid ||
+      typeof payload.exp !== 'number' ||
+      payload.exp * 1000 <= Date.now() ||
+      !payload.sub
+    ) {
+      throw new UnauthorizedException('Token de Apple inválido o expirado');
+    }
+
+    return payload;
+  }
+
+  private async getAppleSigningKey(kid: string): Promise<AppleJwk> {
+    const now = Date.now();
+    let keys =
+      this.appleKeysCache && this.appleKeysCache.expiresAt > now
+        ? this.appleKeysCache.keys
+        : null;
+
+    let match = keys?.find((k) => k.kid === kid && k.kty === 'RSA');
+    if (!match) {
+      const response = await fetch(APPLE_KEYS_URL, {
+        signal: AbortSignal.timeout(APPLE_KEYS_TIMEOUT_MS),
+      }).catch(() => null);
+      if (!response?.ok) {
+        throw new UnauthorizedException(
+          'No se pudieron verificar las llaves de Apple',
+        );
+      }
+      let body: { keys?: AppleJwk[] };
+      try {
+        body = (await response.json()) as { keys?: AppleJwk[] };
+      } catch {
+        throw new UnauthorizedException(
+          'No se pudieron verificar las llaves de Apple',
+        );
+      }
+      keys = Array.isArray(body.keys) ? body.keys : [];
+      this.appleKeysCache = {
+        keys,
+        expiresAt: Date.now() + APPLE_KEYS_CACHE_TTL_MS,
+      };
+      match = keys.find((k) => k.kid === kid && k.kty === 'RSA');
+    }
+
+    if (!match) {
+      throw new UnauthorizedException('Llave de Apple no encontrada');
+    }
+    return match;
   }
 
   async refreshTokens(refreshToken: string) {
