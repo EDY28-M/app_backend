@@ -13,3 +13,10 @@ serviceAccountKey.json
 
 # OS files
 .DS_Store
+
+# Credentials and database copies: keep them on this machine only
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+*.dump
+backup_*.sql

@@ -4,7 +4,7 @@
 // the local Firecrawl MCP server and credited in uploads/commons/CREDITS.json.
 // Idempotent: rerunning updates the same rows (matched by slug / email).
 //
-// Usage: NODE_ENV=development DATABASE_URL=... node scripts/seed-empty-categories.mjs
+// Usage: NODE_ENV=development DATABASE_URL=... SEED_PASSWORD=... node scripts/seed-empty-categories.mjs
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -18,7 +18,8 @@ const bcrypt = require('bcrypt');
 const UPLOADS = fileURLToPath(new URL('../../BackendAdminweb/uploads/commons/', import.meta.url));
 const PUBLIC_BASE = 'http://localhost:3001/uploads/commons/';
 const FIRECRAWL = process.env.FIRECRAWL_MCP_URL ?? 'http://127.0.0.1:3003/mcp';
-const PASSWORD = 'Fastgo2026!';
+const PASSWORD = process.env.SEED_PASSWORD;
+assert.ok(PASSWORD, 'SEED_PASSWORD is required');
 const LICENSES = /^(cc0|cc[- ]by(-sa)?[- ]?\d|public domain|pd)/i;
 const UA = 'FastGo local development catalog/1.0';
 
